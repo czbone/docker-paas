@@ -66,10 +66,11 @@ func (r *Runner) Deploy(ctx context.Context, p jobspec.Deploy) Result {
 		return failedResult(err.Error(), "")
 	}
 	defer os.RemoveAll(dest)
-	if _, err := dockerfileFile(dest, in.DockerfilePath); err != nil {
+	dockerfilePath, err := dockerfileFile(dest, in.DockerfilePath)
+	if err != nil {
 		return failedResult(err.Error(), "")
 	}
-	buildLog, err := r.Engine.BuildImage(ctx, dest, in.DockerfilePath, image)
+	buildLog, err := r.Engine.BuildImage(ctx, filepath.Dir(dockerfilePath), filepath.Base(dockerfilePath), image)
 	if err != nil {
 		return failedResult("イメージのビルドに失敗しました: "+firstLine(err.Error()), buildLog+"\n"+err.Error())
 	}

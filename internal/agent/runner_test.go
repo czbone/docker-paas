@@ -12,13 +12,17 @@ import (
 )
 
 type fakeEngine struct {
-	calls    []string
-	buildErr error
-	id       string
+	calls      []string
+	contextDir string
+	dockerfile string
+	buildErr   error
+	id         string
 }
 
-func (f *fakeEngine) BuildImage(context.Context, string, string, string) (string, error) {
+func (f *fakeEngine) BuildImage(_ context.Context, contextDir, dockerfile, _ string) (string, error) {
 	f.calls = append(f.calls, "build")
+	f.contextDir = contextDir
+	f.dockerfile = dockerfile
 	if f.buildErr != nil {
 		return "step 1\nboom", f.buildErr
 	}
@@ -75,6 +79,23 @@ func TestStopRejectsForeignContainerName(t *testing.T) {
 	}
 }
 
+func TestDeployContextIsDockerfileDirectory(t *testing.T) {
+	engine := &fakeEngine{}
+	runner := &Runner{Engine: engine, WorkDir: t.TempDir(), Clone: writeNestedDockerfile}
+	job := sampleDeploy(t)
+	job.DockerfilePath = "examples/hello/Dockerfile"
+	result := runner.Deploy(context.Background(), job)
+	if result.Status != "succeeded" {
+		t.Fatalf("%+v", result)
+	}
+	if engine.dockerfile != "Dockerfile" {
+		t.Fatalf("dockerfile %s", engine.dockerfile)
+	}
+	if filepath.Base(engine.contextDir) != "hello" || filepath.Base(filepath.Dir(engine.contextDir)) != "examples" {
+		t.Fatalf("context %s", engine.contextDir)
+	}
+}
+
 func TestDeployRunsAfterBuild(t *testing.T) {
 	engine := &fakeEngine{}
 	runner := &Runner{Engine: engine, WorkDir: t.TempDir(), Clone: writeDockerfile}
@@ -113,6 +134,17 @@ func writeDockerfile(_ context.Context, _, _, dest string) error {
 		return err
 	}
 	return os.WriteFile(filepath.Join(dest, "Dockerfile"), []byte("FROM scratch\n"), 0o644)
+}
+
+func writeNestedDockerfile(_ context.Context, _, _, dest string) error {
+	dir := filepath.Join(dest, "examples", "hello")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "server.py"), []byte("print('hi')\n"), 0o644); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte("FROM scratch\nCOPY server.py .\n"), 0o644)
 }
 
 func stringsJoin(values []string) string {

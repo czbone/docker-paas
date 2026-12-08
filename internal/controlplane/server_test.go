@@ -131,6 +131,43 @@ func (b *countingBackend) CreateApplication(context.Context, store.AppInput) (st
 	return store.Application{}, store.Deployment{}, store.Job{}, store.ErrAgentOffline
 }
 
+func TestCreateApplicationFormKeepsInput(t *testing.T) {
+	srv := New(&countingBackend{}, "agent-secret").Routes()
+	body := "name=hello&repo_url=https%3A%2F%2Fgithub.com%2Fczbone%2Fdocker-paas&branch=main&dockerfile_path=example%2Fhello%2FDockerfile&host_port=18080&container_port=8080"
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/applications", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: "ok"})
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("status %d", rec.Code)
+	}
+	loc := rec.Header().Get("Location")
+	for _, part := range []string{
+		"error=agent_offline",
+		"name=hello",
+		"repo_url=https%3A%2F%2Fgithub.com%2Fczbone%2Fdocker-paas",
+		"branch=main",
+		"dockerfile_path=example%2Fhello%2FDockerfile",
+		"host_port=18080",
+		"container_port=8080",
+	} {
+		if !strings.Contains(loc, part) {
+			t.Fatalf("location %q missing %s", loc, part)
+		}
+	}
+
+	bad := httptest.NewRequest(http.MethodPost, "/api/v1/applications", strings.NewReader("name=hello&repo_url=https%3A%2F%2Fgitlab.com%2Facme%2Fapp&dockerfile_path=examples%2Fhello%2FDockerfile&host_port=18080&container_port=8080"))
+	bad.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	bad.AddCookie(&http.Cookie{Name: sessionCookie, Value: "ok"})
+	badRec := httptest.NewRecorder()
+	srv.ServeHTTP(badRec, bad)
+	badLoc := badRec.Header().Get("Location")
+	if badRec.Code != http.StatusSeeOther || !strings.Contains(badLoc, "error=invalid_repo") || !strings.Contains(badLoc, "dockerfile_path=examples%2Fhello%2FDockerfile") {
+		t.Fatalf("status %d location %q", badRec.Code, badLoc)
+	}
+}
+
 func TestMeRequiresLogin(t *testing.T) {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/me", nil)

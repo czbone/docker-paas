@@ -2,6 +2,7 @@ package controlplane
 
 import (
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -30,12 +31,12 @@ func (s *Server) listApplications(w http.ResponseWriter, r *http.Request) {
 func (s *Server) createApplication(w http.ResponseWriter, r *http.Request) {
 	in, err := readAppInput(w, r)
 	if err != nil {
-		s.writeErr(w, r, err, "/apps/new")
+		s.writeErr(w, r, err, newAppFormPath(r))
 		return
 	}
 	app, dep, job, err := s.backend.CreateApplication(r.Context(), in)
 	if err != nil {
-		s.writeErr(w, r, err, "/apps/new")
+		s.writeErr(w, r, err, newAppFormPath(r))
 		return
 	}
 	if isForm(r) {
@@ -98,6 +99,17 @@ func (s *Server) getDeployment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, dep)
+}
+
+func newAppFormPath(r *http.Request) string {
+	if !isForm(r) {
+		return "/apps/new"
+	}
+	q := url.Values{}
+	for _, key := range []string{"name", "repo_url", "branch", "dockerfile_path", "host_port", "container_port"} {
+		q.Set(key, r.PostFormValue(key))
+	}
+	return "/apps/new?" + q.Encode()
 }
 
 func readAppInput(w http.ResponseWriter, r *http.Request) (store.AppInput, error) {

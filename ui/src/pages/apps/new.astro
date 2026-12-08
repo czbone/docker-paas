@@ -6,7 +6,15 @@ const me = await loadJSON<User>("/api/v1/me", Astro.request);
 if (me.status === 401 || !me.data) {
   return Astro.redirect("/login");
 }
+const submitted = Astro.url.searchParams.has("error");
 const message = errorMessage(Astro.url.searchParams.get("error"));
+const field = (key: string, fallback = "") => (submitted ? (Astro.url.searchParams.get(key) ?? "") : fallback);
+const name = field("name");
+const repoURL = field("repo_url");
+const branch = field("branch");
+const dockerfilePath = field("dockerfile_path", "Dockerfile");
+const hostPort = field("host_port");
+const containerPort = field("container_port");
 ---
 
 <Base title="アプリケーションを作成" email={me.data.email}>
@@ -24,27 +32,27 @@ const message = errorMessage(Astro.url.searchParams.get("error"));
     <div class="form-grid">
       <label class="wide">
         名前
-        <input name="name" required maxlength="64" placeholder="hello" />
+        <input name="name" required maxlength="64" placeholder="hello" value={name} />
       </label>
       <label class="wide">
         GitHub リポジトリ
-        <input name="repo_url" type="url" required placeholder="https://github.com/owner/repo" />
+        <input name="repo_url" type="url" required placeholder="https://github.com/owner/repo" value={repoURL} />
       </label>
       <label>
         ブランチ
-        <input name="branch" placeholder="空なら既定ブランチ" />
+        <input name="branch" placeholder="空なら既定ブランチ" value={branch} />
       </label>
       <label>
         Dockerfile
-        <input name="dockerfile_path" placeholder="Dockerfile" value="Dockerfile" />
+        <input name="dockerfile_path" placeholder="Dockerfile" value={dockerfilePath} />
       </label>
       <label>
         ホストポート
-        <input name="host_port" type="number" min="1" max="65535" required placeholder="18080" />
+        <input name="host_port" type="number" min="1" max="65535" required placeholder="18080" value={hostPort} />
       </label>
       <label>
         コンテナポート
-        <input name="container_port" type="number" min="1" max="65535" required placeholder="8080" />
+        <input name="container_port" type="number" min="1" max="65535" required placeholder="8080" value={containerPort} />
       </label>
     </div>
     <div class="actions">

@@ -159,7 +159,7 @@ func (s *Server) writeErr(w http.ResponseWriter, r *http.Request, err error, for
 		}
 	}
 	if isForm(r) {
-		http.Redirect(w, r, formPath+"?error="+url.QueryEscape(code), http.StatusSeeOther)
+		http.Redirect(w, r, formLocation(formPath, code), http.StatusSeeOther)
 		return
 	}
 	writeJSON(w, status, map[string]string{"error": msg, "code": code})
@@ -172,6 +172,14 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(true)
 	_ = enc.Encode(v)
+}
+
+func formLocation(formPath, code string) string {
+	sep := "?"
+	if strings.Contains(formPath, "?") {
+		sep = "&"
+	}
+	return formPath + sep + "error=" + url.QueryEscape(code)
 }
 
 func isForm(r *http.Request) bool {
