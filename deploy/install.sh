@@ -1,0 +1,219 @@
+#!/usr/bin/env bash
+# docker-paas を単一の Linux サーバーへ導入する。
+# 既存の Docker が使えればそれを使い、無ければ Debian/Ubuntu に Docker Engine を導入する。
+set -euo pipefail
+
+DEFAULT_REPO="https://github.com/czbone/docker-paas.git"
+DEFAULT_REF="main"
+DATA_DIR="/data/docker-paas"
+
+if [[ "$(uname -s)" != "Linux" ]]; then
+  echo "docker-paas のインストーラは Linux サーバーで実行してください。" >&2
+  exit 1
+fi
+if [[ "$(id -u)" -ne 0 ]]; then
+  echo "root で実行してください。例: sudo bash deploy/install.sh" >&2
+  exit 1
+fi
+
+umask 077
+
+random_hex() {
+  if command -v openssl >/dev/null 2>&1; then
+    openssl rand -hex 16
+  else
+    od -An -N16 -tx1 /dev/urandom | tr -d ' \n'
+    printf '\n'
+  fi
+}
+
+docker_ready() {
+  command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1 && docker compose version >/dev/null 2>&1
+}
+
+read_os() {
+  if [[ -f /etc/os-release ]]; then
+    # shellcheck disable=SC1091
+    . /etc/os-release
+  fi
+}
+
+install_docker() {
+  read_os
+  if [[ "${ID:-}" != "ubuntu" && "${ID:-}" != "debian" ]]; then
+    echo "Docker が見つかりません。Debian または Ubuntu 以外では自動導入しません。" >&2
+    echo "Docker Engine と Docker Compose プラグインを導入してから、再度実行してください。" >&2
+    exit 1
+  fi
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get update
+  apt-get install -y ca-certificates curl
+  install -m 0755 -d /etc/apt/keyrings
+  curl -fsSL "https://download.docker.com/linux/${ID}/gpg" -o /etc/apt/keyrings/docker.asc
+  chmod a+r /etc/apt/keyrings/docker.asc
+  echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/${ID} ${VERSION_CODENAME} stable" \
+    > /etc/apt/sources.list.d/docker.list
+  apt-get update
+  apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+  systemctl enable --now docker
+}
+
+ensure_tools() {
+  read_os
+  if [[ "${ID:-}" != "ubuntu" && "${ID:-}" != "debian" ]]; then
+    return
+  fi
+  export DEBIAN_FRONTEND=noninteractive
+  local missing=()
+  command -v curl >/dev/null 2>&1 || missing+=(curl)
+  command -v git >/dev/null 2>&1 || missing+=(git)
+  command -v openssl >/dev/null 2>&1 || missing+=(openssl)
+  if [[ ${#missing[@]} -gt 0 ]]; then
+    apt-get update
+    apt-get install -y ca-certificates "${missing[@]}"
+  fi
+}
+
+resolve_source() {
+  if [[ -n "${DOCKER_PAAS_SRC:-}" ]]; then
+    if [[ ! -f "${DOCKER_PAAS_SRC}/deploy/compose.yaml" ]]; then
+      echo "DOCKER_PAAS_SRC に deploy/compose.yaml がありません。" >&2
+      exit 1
+    fi
+    SRC=$(cd "${DOCKER_PAAS_SRC}" && pwd)
+    return
+  fi
+  local self="${BASH_SOURCE[0]:-}"
+  if [[ -n "$self" && -f "$self" ]]; then
+    local dir
+    dir=$(cd "$(dirname "$self")" && pwd)
+    if [[ -f "$dir/compose.yaml" && -f "$dir/../go.mod" ]]; then
+      SRC=$(cd "$dir/.." && pwd)
+      return
+    fi
+  fi
+  if ! command -v git >/dev/null 2>&1; then
+    echo "リポジトリの取得には git が必要です。" >&2
+    exit 1
+  fi
+  local repo="${DOCKER_PAAS_REPO:-$DEFAULT_REPO}"
+  local ref="${DOCKER_PAAS_REF:-$DEFAULT_REF}"
+  SRC="${DATA_DIR}/src"
+  mkdir -p "${DATA_DIR}"
+  if [[ -d "${SRC}/.git" ]]; then
+    git -C "${SRC}" fetch --depth 1 origin "${ref}"
+    git -C "${SRC}" checkout --force FETCH_HEAD
+  else
+    rm -rf "${SRC}"
+    git clone --depth 1 --branch "${ref}" "${repo}" "${SRC}"
+  fi
+}
+
+ensure_tools
+
+if command -v docker >/dev/null 2>&1; then
+  if ! docker info >/dev/null 2>&1; then
+    systemctl enable --now docker >/dev/null 2>&1 || service docker start >/dev/null 2>&1 || true
+  fi
+  if ! docker info >/dev/null 2>&1; then
+    echo "Docker は見つかりましたが、デーモンが応答しません。起動してから再度実行してください。" >&2
+    exit 1
+  fi
+  if ! docker compose version >/dev/null 2>&1; then
+    read_os
+    if [[ "${ID:-}" == "ubuntu" || "${ID:-}" == "debian" ]]; then
+      export DEBIAN_FRONTEND=noninteractive
+      apt-get update
+      apt-get install -y docker-compose-plugin
+    else
+      echo "Docker Compose プラグインがありません。導入してから再度実行してください。" >&2
+      exit 1
+    fi
+  fi
+  echo "既存の Docker を使用します。"
+else
+  echo "Docker を導入します。"
+  install_docker
+fi
+
+if ! docker_ready; then
+  echo "Docker を利用できません。" >&2
+  exit 1
+fi
+
+mkdir -p "${DATA_DIR}/secrets"
+chmod 700 "${DATA_DIR}" "${DATA_DIR}/secrets"
+if [[ -L "${DATA_DIR}/secrets" ]]; then
+  echo "secrets ディレクトリがシンボリックリンクです。" >&2
+  exit 1
+fi
+
+admin_created=0
+if [[ ! -s "${DATA_DIR}/secrets/admin_password" ]]; then
+  admin_created=1
+fi
+for name in postgres_password agent_token admin_password; do
+  file="${DATA_DIR}/secrets/${name}"
+  if [[ -L "$file" ]]; then
+    echo "秘密情報ファイルがシンボリックリンクです: ${file}" >&2
+    exit 1
+  fi
+  if [[ ! -s "$file" ]]; then
+    random_hex > "$file"
+  fi
+  chmod 600 "$file"
+done
+
+admin_email="${ADMIN_EMAIL:-admin@localhost}"
+cat > "${DATA_DIR}/.env" <<EOF
+POSTGRES_PASSWORD=$(tr -d '\n' < "${DATA_DIR}/secrets/postgres_password")
+AGENT_TOKEN=$(tr -d '\n' < "${DATA_DIR}/secrets/agent_token")
+ADMIN_EMAIL=${admin_email}
+ADMIN_INITIAL_PASSWORD=$(tr -d '\n' < "${DATA_DIR}/secrets/admin_password")
+EOF
+chmod 600 "${DATA_DIR}/.env"
+
+resolve_source
+
+if [[ ! -f "${SRC}/deploy/compose.yaml" ]]; then
+  echo "compose.yaml が見つかりません: ${SRC}" >&2
+  exit 1
+fi
+
+docker compose --env-file "${DATA_DIR}/.env" -f "${SRC}/deploy/compose.yaml" up -d --build
+
+ready=0
+if command -v curl >/dev/null 2>&1; then
+  i=0
+  while [[ "$i" -lt 60 ]]; do
+    i=$((i + 1))
+    if curl -fsS -o /dev/null "http://127.0.0.1:8000/login"; then
+      ready=1
+      break
+    fi
+    sleep 2
+  done
+else
+  ready=1
+fi
+
+if [[ "$ready" -ne 1 ]]; then
+  echo "管理画面の応答を確認できませんでした。" >&2
+  docker compose --env-file "${DATA_DIR}/.env" -f "${SRC}/deploy/compose.yaml" logs --tail 80 >&2 || true
+  exit 1
+fi
+
+ip=$(hostname -I 2>/dev/null | awk '{print $1}')
+if [[ -z "${ip}" ]]; then
+  ip="127.0.0.1"
+fi
+
+echo
+echo "docker-paas を起動しました。"
+echo "管理画面: http://${ip}:8000"
+echo "管理者メール: ${admin_email}"
+if [[ "$admin_created" -eq 1 ]]; then
+  echo "初期パスワード: $(tr -d '\n' < "${DATA_DIR}/secrets/admin_password")"
+else
+  echo "初期パスワードは変更していません。保存先: ${DATA_DIR}/secrets/admin_password"
+fi

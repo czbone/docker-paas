@@ -1,0 +1,88 @@
+package validate
+
+import "testing"
+
+func TestGitHubRepo(t *testing.T) {
+	ok := []string{
+		"https://github.com/crccheck/docker-hello-world",
+		"https://github.com/crccheck/docker-hello-world.git",
+		"https://github.com/crccheck/docker-hello-world/",
+		"https://github.com/a/b",
+	}
+	for _, raw := range ok {
+		got, err := CanonicalGitHubRepo(raw)
+		if err != nil {
+			t.Fatalf("%s: %v", raw, err)
+		}
+		if got == "https://github.com/crccheck/docker-hello-world.git" || got == "" {
+			t.Fatalf("not canonical: %s -> %s", raw, got)
+		}
+	}
+	if got, err := CanonicalGitHubRepo("https://github.com/crccheck/docker-hello-world.git"); err != nil || got != "https://github.com/crccheck/docker-hello-world" {
+		t.Fatalf("canonical = %q, %v", got, err)
+	}
+
+	bad := []string{
+		"",
+		"http://github.com/a/b",
+		"https://github.com/a/b/c",
+		"https://user:pass@github.com/a/b",
+		"https://github.com/a/b?x=1",
+		"ssh://git@github.com/a/b",
+		"https://www.github.com/a/b",
+		"https://github.com/a/b#frag",
+		"https://gitlab.com/a/b",
+		"https://github.com/-a/b",
+		"https://github.com/a/b.git/extra",
+	}
+	for _, raw := range bad {
+		if _, err := CanonicalGitHubRepo(raw); err == nil {
+			t.Fatalf("accepted %q", raw)
+		}
+	}
+}
+
+func TestDockerfilePath(t *testing.T) {
+	for _, p := range []string{"Dockerfile", "examples/hello/Dockerfile", "dir/name.Dockerfile"} {
+		if !ValidDockerfilePath(p) {
+			t.Fatalf("rejected %q", p)
+		}
+	}
+	for _, p := range []string{"", "../Dockerfile", "/Dockerfile", `foo\Dockerfile`, "foo/../../x", "..", ".", "foo/../../../etc/passwd"} {
+		if ValidDockerfilePath(p) {
+			t.Fatalf("accepted %q", p)
+		}
+	}
+}
+
+func TestBranch(t *testing.T) {
+	for _, b := range []string{"", "main", "feature/foo", "v1.2.3"} {
+		if !ValidBranch(b) {
+			t.Fatalf("rejected %q", b)
+		}
+	}
+	for _, b := range []string{"-main", "foo..bar", "foo bar", "foo//bar", "/foo", "foo/"} {
+		if ValidBranch(b) {
+			t.Fatalf("accepted %q", b)
+		}
+	}
+}
+
+func TestNormalizeApp(t *testing.T) {
+	got, err := NormalizeApp(AppInput{
+		Name:           "こんにちは app",
+		RepoURL:        "https://github.com/czbone/docker-paas.git",
+		DockerfilePath: "",
+		HostPort:       18080,
+		ContainerPort:  8080,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.DockerfilePath != "Dockerfile" || got.RepoURL != "https://github.com/czbone/docker-paas" {
+		t.Fatalf("%+v", got)
+	}
+	if _, err := NormalizeApp(AppInput{Name: "ok", RepoURL: "https://github.com/a/b", HostPort: 8000, ContainerPort: 80}); err == nil {
+		t.Fatal("port 8000 accepted")
+	}
+}

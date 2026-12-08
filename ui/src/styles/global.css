@@ -1,0 +1,160 @@
+:root {
+  color-scheme: light;
+  --bg: #f3efe6;
+  --ink: #1e1a16;
+  --muted: #5f564c;
+  --line: #ddd4c4;
+  --card: #fffdf8;
+  --accent: #0c5c56;
+  --accent-ink: #f3fffd;
+  --warn-bg: #fff6e4;
+  --warn-ink: #6a4b00;
+  --danger: #8d2f2f;
+  --ok: #1d6b3a;
+  --shadow: 0 1px 0 rgba(30, 26, 22, 0.05);
+  font-family: "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif;
+  line-height: 1.5;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+a { color: var(--accent); }
+
+.shell { min-height: 100vh; }
+
+.topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 24px;
+  border-bottom: 1px solid var(--line);
+  background: #fffaf3;
+}
+
+.brand { display: flex; flex-direction: column; text-decoration: none; color: inherit; }
+.brand strong { font-size: 18px; letter-spacing: 0.01em; }
+.brand span { color: var(--muted); font-size: 13px; }
+
+.topbar form { margin: 0; }
+
+main {
+  width: min(1040px, calc(100% - 32px));
+  margin: 24px auto 48px;
+}
+
+.page-head, .row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+h1 { margin: 0 0 4px; font-size: 28px; font-weight: 650; }
+h2 { margin: 0 0 12px; font-size: 18px; }
+.lede { margin: 0; color: var(--muted); }
+
+.grid { display: grid; gap: 16px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-top: 20px; }
+
+.card, .panel {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+}
+
+.card { padding: 16px; text-decoration: none; color: inherit; }
+.card:hover { border-color: #c9bfae; }
+.panel { padding: 18px; margin-top: 16px; }
+
+.meta { color: var(--muted); font-size: 14px; }
+.meta p { margin: 6px 0; }
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 2px 10px;
+  background: #ece7dc;
+  color: var(--ink);
+  font-size: 13px;
+}
+.pill.ok { background: #e5f4ea; color: var(--ok); }
+.pill.warn { background: var(--warn-bg); color: var(--warn-ink); }
+.pill.bad { background: #fde8e8; color: var(--danger); }
+
+.callout {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border-left: 4px solid var(--warn-ink);
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+}
+.callout.bad { border-left-color: var(--danger); background: #fdecec; color: var(--danger); }
+
+label { display: grid; gap: 6px; font-size: 14px; font-weight: 600; }
+input {
+  width: 100%;
+  border: 1px solid #cfc6b6;
+  border-radius: 6px;
+  padding: 10px 12px;
+  font: inherit;
+  background: white;
+  color: var(--ink);
+}
+input:focus { outline: 2px solid #9fd0cb; border-color: var(--accent); }
+
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.form-grid .wide { grid-column: 1 / -1; }
+
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+button, .button {
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-radius: 6px;
+  padding: 8px 14px;
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+button.secondary, .button.secondary { background: transparent; color: var(--accent); }
+button.danger { background: transparent; color: var(--danger); border-color: var(--danger); }
+button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid #9fd0cb; outline-offset: 2px; }
+
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 600; }
+
+pre.logs {
+  margin: 0;
+  max-height: 420px;
+  overflow: auto;
+  padding: 12px;
+  background: #1e1a16;
+  color: #f6f1e7;
+  border-radius: 6px;
+  white-space: pre-wrap;
+  font-family: Consolas, "Sarasa Mono J", ui-monospace, monospace;
+  font-size: 13px;
+}
+
+.login {
+  width: min(420px, calc(100% - 32px));
+  margin: 10vh auto;
+}
+
+code { font-family: Consolas, ui-monospace, monospace; font-size: 0.92em; }
+
+@media (max-width: 720px) {
+  .page-head, .row, .form-grid { display: grid; grid-template-columns: 1fr; }
+  .form-grid .wide { grid-column: auto; }
+  .topbar { align-items: flex-start; }
+}

@@ -1,0 +1,62 @@
+---
+import Base from "../../layouts/Base.astro";
+import {
+  environmentLabel,
+  formatTime,
+  loadJSON,
+  observedLabel,
+  type Application,
+  type Environment,
+  type User,
+} from "../../lib/cp";
+
+const me = await loadJSON<User>("/api/v1/me", Astro.request);
+if (me.status === 401 || !me.data) {
+  return Astro.redirect("/login");
+}
+const envs = await loadJSON<Environment[]>("/api/v1/docker-environments", Astro.request);
+const apps = await loadJSON<Application[]>("/api/v1/applications", Astro.request);
+const env = envs.data?.[0];
+const envText = environmentLabel(env);
+---
+
+<Base title="アプリケーション" email={me.data.email}>
+  <div class="page-head">
+    <div>
+      <h1>アプリケーション</h1>
+      <p class="lede">公開 GitHub リポジトリの Dockerfile からコンテナを起動します。</p>
+    </div>
+    <a class="button" href="/apps/new">アプリケーションを作成</a>
+  </div>
+
+  <section class="panel">
+    <div class="row">
+      <h2>ローカル Docker</h2>
+      <span class:list={["pill", env?.fresh && env.status === "connected" ? "ok" : "warn"]}>{envText.title}</span>
+    </div>
+    <div class="meta">
+      <p>{envText.detail}</p>
+      <p>Engine {env?.engine_version || "—"} / Swarm {env?.swarm_state || "—"}</p>
+      <p>最終接続 {formatTime(env?.last_seen_at)}</p>
+    </div>
+  </section>
+
+  {apps.data && apps.data.length > 0 ? (
+    <div class="cards">
+      {apps.data.map((app) => (
+        <a class="card" href={`/apps/${app.id}`}>
+          <div class="row">
+            <strong>{app.name}</strong>
+            <span class:list={["pill", app.observed_status === "running" ? "ok" : ""]}>{observedLabel(app.observed_status)}</span>
+          </div>
+          <p class="meta">{app.repo_url}</p>
+          <p class="meta">ホスト {app.host_port} → コンテナ {app.container_port}</p>
+        </a>
+      ))}
+    </div>
+  ) : (
+    <section class="panel">
+      <p>アプリケーションはまだありません。</p>
+    </section>
+  )}
+</Base>

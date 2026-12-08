@@ -1,0 +1,519 @@
+openapi: 3.0.3
+info:
+  title: docker-paas Stage 1 API
+  version: 0.1.0
+servers:
+  - url: http://127.0.0.1:8000
+    description: 管理 UI が /api を Control Plane へ中継する
+paths:
+  /api/v1/login:
+    post:
+      summary: ログイン
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Login"
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: "#/components/schemas/Login"
+      responses:
+        "200":
+          description: JSON クライアントへの成功。セッション Cookie を返す
+        "303":
+          description: フォームのとき /apps または /login へ移動する
+        "401":
+          description: 認証に失敗した
+  /api/v1/logout:
+    post:
+      summary: ログアウト
+      responses:
+        "204":
+          description: セッションを破棄した
+        "303":
+          description: フォームのとき /login へ移動する
+  /api/v1/me:
+    get:
+      summary: ログイン中の利用者
+      responses:
+        "200":
+          description: 利用者
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "401":
+          description: ログインが必要
+  /api/v1/docker-environments:
+    get:
+      summary: Docker Environment の一覧
+      responses:
+        "200":
+          description: Stage 1 ではローカル Docker だけ
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Environment"
+        "401":
+          description: ログインが必要
+  /api/v1/applications:
+    get:
+      summary: アプリケーション一覧
+      responses:
+        "200":
+          description: ログ本文を除く一覧
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Application"
+        "401":
+          description: ログインが必要
+    post:
+      summary: アプリケーションを作成してデプロイする
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApplicationCreate"
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: "#/components/schemas/ApplicationCreate"
+      responses:
+        "201":
+          description: 作成した
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeployResponse"
+        "303":
+          description: フォームのとき詳細または作成画面へ移動する
+        "400":
+          description: 入力が不正
+        "401":
+          description: ログインが必要
+        "409":
+          description: Agent 未接続、実行方式の不一致、またはポート競合
+  /api/v1/applications/{id}:
+    get:
+      summary: アプリケーション詳細
+      parameters:
+        - $ref: "#/components/parameters/ApplicationId"
+      responses:
+        "200":
+          description: 詳細、デプロイ履歴、Job
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApplicationDetail"
+        "401":
+          description: ログインが必要
+        "404":
+          description: 見つからない
+  /api/v1/applications/{id}/deployments:
+    post:
+      summary: 同じ定義で再デプロイする
+      parameters:
+        - $ref: "#/components/parameters/ApplicationId"
+      responses:
+        "202":
+          description: Job を作成した
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeployResponse"
+        "303":
+          description: フォームのとき詳細へ移動する
+        "401":
+          description: ログインが必要
+        "404":
+          description: 見つからない
+        "409":
+          description: 実行できない状態
+  /api/v1/applications/{id}/stop:
+    post:
+      summary: コンテナを停止して削除する
+      parameters:
+        - $ref: "#/components/parameters/ApplicationId"
+      responses:
+        "202":
+          description: 停止 Job を作成した
+        "303":
+          description: フォームのとき詳細へ移動する
+        "401":
+          description: ログインが必要
+        "404":
+          description: 見つからない
+        "409":
+          description: 実行できない状態
+  /api/v1/applications/{id}/logs:
+    get:
+      summary: 保存しているログの末尾
+      parameters:
+        - $ref: "#/components/parameters/ApplicationId"
+      responses:
+        "200":
+          description: ログ
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Logs"
+        "401":
+          description: ログインが必要
+        "404":
+          description: 見つからない
+  /api/v1/deployments/{id}:
+    get:
+      summary: Deployment の状態
+      parameters:
+        - $ref: "#/components/parameters/DeploymentId"
+      responses:
+        "200":
+          description: Deployment
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Deployment"
+        "401":
+          description: ログインが必要
+        "404":
+          description: 見つからない
+  /api/v1/agent/hello:
+    post:
+      summary: Agent の初回接続
+      security:
+        - agentToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EngineReport"
+      responses:
+        "200":
+          description: Environment を登録または更新した
+        "401":
+          description: Agent トークンが不正
+  /api/v1/agent/heartbeat:
+    post:
+      summary: 接続維持とコンテナの観測
+      security:
+        - agentToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Heartbeat"
+      responses:
+        "204":
+          description: 受け取った
+        "401":
+          description: Agent トークンが不正
+  /api/v1/agent/jobs:
+    get:
+      summary: 次の Job を取得する
+      security:
+        - agentToken: []
+      responses:
+        "200":
+          description: 実行中にした Job
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+        "204":
+          description: 待機中の Job が無い
+        "401":
+          description: Agent トークンが不正
+  /api/v1/agent/jobs/{id}/result:
+    post:
+      summary: Job の結果を報告する
+      security:
+        - agentToken: []
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JobResult"
+      responses:
+        "204":
+          description: 記録した。完了済みの再報告も成功とする
+        "400":
+          description: 結果の形式が不正
+        "401":
+          description: Agent トークンが不正
+        "404":
+          description: Job が無い
+components:
+  securitySchemes:
+    agentToken:
+      type: http
+      scheme: bearer
+  parameters:
+    ApplicationId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+    DeploymentId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+    JobId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+  schemas:
+    Login:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+        password:
+          type: string
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+        email:
+          type: string
+    Environment:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        runtime_mode:
+          type: string
+          enum: [standalone, swarm]
+        status:
+          type: string
+          enum: [connected, mode_mismatch, unknown]
+        detected_mode:
+          type: string
+        engine_version:
+          type: string
+        swarm_id:
+          type: string
+        swarm_state:
+          type: string
+        last_seen_at:
+          type: string
+          format: date-time
+          nullable: true
+        fresh:
+          type: boolean
+    ApplicationCreate:
+      type: object
+      required: [name, repo_url, host_port, container_port]
+      properties:
+        name:
+          type: string
+        repo_url:
+          type: string
+        branch:
+          type: string
+        dockerfile_path:
+          type: string
+        host_port:
+          type: integer
+        container_port:
+          type: integer
+    Application:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        repo_url:
+          type: string
+        branch:
+          type: string
+        dockerfile_path:
+          type: string
+        host_port:
+          type: integer
+        container_port:
+          type: integer
+        desired_state:
+          type: string
+          enum: [running, stopped]
+        observed_status:
+          type: string
+        container_id:
+          type: string
+        image_ref:
+          type: string
+        log_tail:
+          type: string
+        observed_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    Deployment:
+      type: object
+      properties:
+        id:
+          type: string
+        application_id:
+          type: string
+        repo_url:
+          type: string
+        branch:
+          type: string
+        dockerfile_path:
+          type: string
+        host_port:
+          type: integer
+        container_port:
+          type: integer
+        status:
+          type: string
+          enum: [queued, running, succeeded, failed]
+        image_ref:
+          type: string
+        container_id:
+          type: string
+        error:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        finished_at:
+          type: string
+          format: date-time
+          nullable: true
+    Job:
+      type: object
+      properties:
+        id:
+          type: string
+        application_id:
+          type: string
+        deployment_id:
+          type: string
+        type:
+          type: string
+          enum: [deploy, stop]
+        status:
+          type: string
+          enum: [queued, running, succeeded, failed]
+        payload:
+          type: object
+        error:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        started_at:
+          type: string
+          format: date-time
+          nullable: true
+        finished_at:
+          type: string
+          format: date-time
+          nullable: true
+    ApplicationDetail:
+      type: object
+      properties:
+        application:
+          $ref: "#/components/schemas/Application"
+        deployments:
+          type: array
+          items:
+            $ref: "#/components/schemas/Deployment"
+        jobs:
+          type: array
+          items:
+            $ref: "#/components/schemas/Job"
+    DeployResponse:
+      type: object
+      properties:
+        application:
+          $ref: "#/components/schemas/Application"
+        deployment:
+          $ref: "#/components/schemas/Deployment"
+        job:
+          $ref: "#/components/schemas/Job"
+    Logs:
+      type: object
+      properties:
+        application_id:
+          type: string
+        logs:
+          type: string
+        observed_status:
+          type: string
+        observed_at:
+          type: string
+          format: date-time
+          nullable: true
+    EngineReport:
+      type: object
+      properties:
+        engine_version:
+          type: string
+        swarm_state:
+          type: string
+        swarm_id:
+          type: string
+    Heartbeat:
+      allOf:
+        - $ref: "#/components/schemas/EngineReport"
+        - type: object
+          properties:
+            containers:
+              type: array
+              description: 省略したときはコンテナの観測値を更新しない。空配列は管理対象コンテナが無いという意味
+              items:
+                type: object
+                properties:
+                  name:
+                    type: string
+                  id:
+                    type: string
+                  status:
+                    type: string
+                  logs:
+                    type: string
+                  application_id:
+                    type: string
+    JobResult:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [succeeded, failed]
+        error:
+          type: string
+        container_id:
+          type: string
+        image_ref:
+          type: string
+        logs:
+          type: string

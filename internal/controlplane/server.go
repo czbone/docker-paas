@@ -1,0 +1,263 @@
+package controlplane
+
+import (
+	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"log"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"docker-paas/internal/store"
+	"docker-paas/internal/validate"
+)
+
+type contextKey int
+
+const userKey contextKey = 1
+
+const sessionCookie = "docker_paas_session"
+
+// Backend is the persistence used by the HTTP API.
+type Backend interface {
+	Ping(ctx context.Context) error
+	CreateSession(ctx context.Context, email, password string) (string, store.User, error)
+	DeleteSession(ctx context.Context, rawToken string) error
+	UserBySession(ctx context.Context, rawToken string) (store.User, error)
+	ListEnvironments(ctx context.Context) ([]store.Environment, error)
+	CreateApplication(ctx context.Context, in store.AppInput) (store.Application, store.Deployment, store.Job, error)
+	ListApplications(ctx context.Context) ([]store.Application, error)
+	GetApplication(ctx context.Context, id string) (store.ApplicationDetail, error)
+	Redeploy(ctx context.Context, id string) (store.Application, store.Deployment, store.Job, error)
+	StopApplication(ctx context.Context, id string) (store.Job, error)
+	GetDeployment(ctx context.Context, id string) (store.Deployment, error)
+	Logs(ctx context.Context, id string) (store.LogView, error)
+	Hello(ctx context.Context, rep store.EngineReport) (store.Environment, error)
+	Heartbeat(ctx context.Context, rep store.EngineReport) error
+	ClaimJob(ctx context.Context) (store.Job, error)
+	FinishJob(ctx context.Context, id string, res store.JobResult) error
+}
+
+// Server is the control plane HTTP API.
+type Server struct {
+	backend    Backend
+	agentToken string
+}
+
+// New returns an API server.
+func New(backend Backend, agentToken string) *Server {
+	return &Server{backend: backend, agentToken: agentToken}
+}
+
+// Routes returns the HTTP handler.
+func (s *Server) Routes() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", s.health)
+	mux.HandleFunc("POST /api/v1/login", s.login)
+	mux.HandleFunc("POST /api/v1/logout", s.logout)
+	mux.HandleFunc("GET /api/v1/me", s.requireUser(s.me))
+	mux.HandleFunc("GET /api/v1/docker-environments", s.requireUser(s.listEnvironments))
+	mux.HandleFunc("GET /api/v1/applications", s.requireUser(s.listApplications))
+	mux.HandleFunc("POST /api/v1/applications", s.requireUser(s.createApplication))
+	mux.HandleFunc("GET /api/v1/applications/{id}", s.requireUser(s.getApplication))
+	mux.HandleFunc("POST /api/v1/applications/{id}/deployments", s.requireUser(s.redeploy))
+	mux.HandleFunc("POST /api/v1/applications/{id}/stop", s.requireUser(s.stopApplication))
+	mux.HandleFunc("GET /api/v1/applications/{id}/logs", s.requireUser(s.logs))
+	mux.HandleFunc("GET /api/v1/deployments/{id}", s.requireUser(s.getDeployment))
+	mux.HandleFunc("POST /api/v1/agent/hello", s.agentHello)
+	mux.HandleFunc("POST /api/v1/agent/heartbeat", s.agentHeartbeat)
+	mux.HandleFunc("GET /api/v1/agent/jobs", s.agentClaim)
+	mux.HandleFunc("POST /api/v1/agent/jobs/{id}/result", s.agentResult)
+	return logRequests(recoverPanics(mux))
+}
+
+func (s *Server) health(w http.ResponseWriter, r *http.Request) {
+	if err := s.backend.Ping(r.Context()); err != nil {
+		log.Printf("health: %v", err)
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) requireUser(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		user, err := s.userFromRequest(r)
+		if err != nil {
+			if isForm(r) {
+				http.Redirect(w, r, "/login", http.StatusSeeOther)
+				return
+			}
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "ログインが必要です", "code": "unauthorized"})
+			return
+		}
+		next(w, r.WithContext(context.WithValue(r.Context(), userKey, user)))
+	}
+}
+
+func (s *Server) userFromRequest(r *http.Request) (store.User, error) {
+	cookie, err := r.Cookie(sessionCookie)
+	if err != nil || cookie.Value == "" {
+		return store.User{}, store.ErrNotFound
+	}
+	return s.backend.UserBySession(r.Context(), cookie.Value)
+}
+
+func (s *Server) requireAgent(w http.ResponseWriter, r *http.Request) bool {
+	if bearerOK(r.Header.Get("Authorization"), s.agentToken) {
+		return true
+	}
+	writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Agent の認証に失敗しました", "code": "unauthorized"})
+	return false
+}
+
+func (s *Server) writeErr(w http.ResponseWriter, r *http.Request, err error, formPath string) {
+	code := "error"
+	status := http.StatusInternalServerError
+	msg := "処理に失敗しました"
+	switch {
+	case errors.Is(err, store.ErrCredentials):
+		status = http.StatusUnauthorized
+		code = "credentials"
+		msg = "メールアドレスまたはパスワードが違います"
+	case errors.Is(err, store.ErrAgentOffline):
+		status = http.StatusConflict
+		code = "agent_offline"
+		msg = "Agent が接続されていません"
+	case errors.Is(err, store.ErrModeMismatch):
+		status = http.StatusConflict
+		code = "mode_mismatch"
+		msg = "実行方式が一致しないため操作できません"
+	case errors.Is(err, store.ErrPortInUse):
+		status = http.StatusConflict
+		code = "port_in_use"
+		msg = "そのホストポートは使用されています"
+	case errors.Is(err, store.ErrJobActive):
+		status = http.StatusConflict
+		code = "job_active"
+		msg = "実行中の処理が終わるまで待ってください"
+	case errors.Is(err, store.ErrNotFound):
+		status = http.StatusNotFound
+		code = "not_found"
+		msg = "見つかりません"
+	case errors.Is(err, store.ErrInvalid), isDecodeError(err):
+		status = http.StatusBadRequest
+		code = "invalid"
+		msg = "要求の形式を確認してください"
+	default:
+		var ve *validate.Error
+		if errors.As(err, &ve) {
+			status = http.StatusBadRequest
+			code = ve.Code
+			msg = ve.Message
+		} else {
+			log.Printf("request error: %v", err)
+		}
+	}
+	if isForm(r) {
+		http.Redirect(w, r, formPath+"?error="+url.QueryEscape(code), http.StatusSeeOther)
+		return
+	}
+	writeJSON(w, status, map[string]string{"error": msg, "code": code})
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(true)
+	_ = enc.Encode(v)
+}
+
+func isForm(r *http.Request) bool {
+	ct := r.Header.Get("Content-Type")
+	return strings.Contains(ct, "application/x-www-form-urlencoded") || strings.Contains(ct, "multipart/form-data")
+}
+
+func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	dec.DisallowUnknownFields()
+	return dec.Decode(dst)
+}
+
+func isDecodeError(err error) bool {
+	if err == nil {
+		return false
+	}
+	var syntax *json.SyntaxError
+	var kind *json.UnmarshalTypeError
+	var max *http.MaxBytesError
+	if errors.As(err, &syntax) || errors.As(err, &kind) || errors.As(err, &max) {
+		return true
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "unknown field") || strings.Contains(msg, "unexpected EOF") || strings.Contains(msg, "EOF")
+}
+
+func bearerOK(header, want string) bool {
+	const prefix = "Bearer "
+	if want == "" || len(header) <= len(prefix) || header[:len(prefix)] != prefix {
+		return false
+	}
+	sumGot := sha256.Sum256([]byte(header[len(prefix):]))
+	sumWant := sha256.Sum256([]byte(want))
+	return subtle.ConstantTimeCompare(sumGot[:], sumWant[:]) == 1
+}
+
+func setSessionCookie(w http.ResponseWriter, token string) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookie,
+		Value:    token,
+		Path:     "/",
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		MaxAge:   int((7 * 24 * time.Hour).Seconds()),
+	})
+}
+
+func clearSessionCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookie,
+		Value:    "",
+		Path:     "/",
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		MaxAge:   -1,
+	})
+}
+
+func logRequests(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		start := time.Now()
+		next.ServeHTTP(rec, r)
+		log.Printf("%s %s %d %s", r.Method, r.URL.Path, rec.status, time.Since(start).Truncate(time.Millisecond))
+	})
+}
+
+func recoverPanics(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if v := recover(); v != nil {
+				log.Printf("panic: %v", v)
+				http.Error(w, "internal error", http.StatusInternalServerError)
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}
+
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (s *statusRecorder) WriteHeader(code int) {
+	s.status = code
+	s.ResponseWriter.WriteHeader(code)
+}

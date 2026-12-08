@@ -1,0 +1,55 @@
+---
+import Base from "../../layouts/Base.astro";
+import { errorMessage, loadJSON, type User } from "../../lib/cp";
+
+const me = await loadJSON<User>("/api/v1/me", Astro.request);
+if (me.status === 401 || !me.data) {
+  return Astro.redirect("/login");
+}
+const message = errorMessage(Astro.url.searchParams.get("error"));
+---
+
+<Base title="アプリケーションを作成" email={me.data.email}>
+  <div class="page-head">
+    <div>
+      <h1>アプリケーションを作成</h1>
+      <p class="lede">作成すると、すぐに取得とビルドを開始します。</p>
+    </div>
+  </div>
+  <p class="callout">
+    信頼できない Dockerfile のビルドは、この Docker ホスト上で高い権限の処理になります。内容を確認できるリポジトリだけを指定してください。
+  </p>
+  {message && <p class="callout bad">{message}</p>}
+  <form class="panel" method="post" action="/api/v1/applications">
+    <div class="form-grid">
+      <label class="wide">
+        名前
+        <input name="name" required maxlength="64" placeholder="hello" />
+      </label>
+      <label class="wide">
+        GitHub リポジトリ
+        <input name="repo_url" type="url" required placeholder="https://github.com/owner/repo" />
+      </label>
+      <label>
+        ブランチ
+        <input name="branch" placeholder="空なら既定ブランチ" />
+      </label>
+      <label>
+        Dockerfile
+        <input name="dockerfile_path" placeholder="Dockerfile" value="Dockerfile" />
+      </label>
+      <label>
+        ホストポート
+        <input name="host_port" type="number" min="1" max="65535" required placeholder="18080" />
+      </label>
+      <label>
+        コンテナポート
+        <input name="container_port" type="number" min="1" max="65535" required placeholder="8080" />
+      </label>
+    </div>
+    <div class="actions">
+      <button type="submit">作成して起動</button>
+      <a class="button secondary" href="/apps">戻る</a>
+    </div>
+  </form>
+</Base>

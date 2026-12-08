@@ -1,0 +1,22 @@
+# docker-paas
+
+単一の Linux サーバーへ導入し、公開 GitHub リポジトリの Dockerfile からコンテナを起動する管理基盤です。
+
+確定した範囲は [docs/stage-1-install-and-run.md](docs/stage-1-install-and-run.md) です。全体の設計案は [planning/docker-standalone-swarm-platform-spec.md](planning/docker-standalone-swarm-platform-spec.md) にあります。
+
+## サーバーへの導入
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/czbone/docker-paas/main/deploy/install.sh | sudo bash
+```
+
+手元のツリーから入れるときは、そのディレクトリで `sudo bash deploy/install.sh` を実行します。既存の Docker が使えればそれを使い、無ければ Debian または Ubuntu に Docker Engine を導入します。
+
+## 手元での起動
+
+```bash
+cp deploy/env.example .env
+docker compose -f deploy/compose.yaml --env-file .env up --build
+```
+
+管理画面は `http://127.0.0.1:8000` です。`deploy/env.example` のパスワードは開発用です。

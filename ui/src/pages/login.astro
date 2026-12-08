@@ -1,0 +1,33 @@
+---
+import Base from "../layouts/Base.astro";
+import { errorMessage, loadJSON, type User } from "../lib/cp";
+
+const me = await loadJSON<User>("/api/v1/me", Astro.request);
+if (me.status === 200) {
+  return Astro.redirect("/apps");
+}
+const message = errorMessage(Astro.url.searchParams.get("error"));
+---
+
+<Base title="ログイン">
+  <section class="panel login">
+    <h1>ログイン</h1>
+    <p class="lede">管理者アカウントで管理画面を開きます。</p>
+    {message && <p class="callout bad">{message}</p>}
+    <form method="post" action="/api/v1/login">
+      <div class="form-grid">
+        <label class="wide">
+          メールアドレス
+          <input name="email" type="email" autocomplete="username" required value="admin@localhost" />
+        </label>
+        <label class="wide">
+          パスワード
+          <input name="password" type="password" autocomplete="current-password" required />
+        </label>
+      </div>
+      <div class="actions">
+        <button type="submit">ログイン</button>
+      </div>
+    </form>
+  </section>
+</Base>

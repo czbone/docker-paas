@@ -1,0 +1,596 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+
+	"docker-paas/internal/id"
+	"docker-paas/internal/jobspec"
+	"docker-paas/internal/runtime"
+	"docker-paas/internal/validate"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+// CreateApplication stores the definition and queues the first deploy.
+func (s *Store) CreateApplication(ctx context.Context, in AppInput) (Application, Deployment, Job, error) {
+	normalized, err := validate.NormalizeApp(in)
+	if err != nil {
+		return Application{}, Deployment{}, Job{}, err
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Application{}, Deployment{}, Job{}, err
+	}
+	defer tx.Rollback(ctx)
+	if err := s.reap(ctx, tx); err != nil {
+		return Application{}, Deployment{}, Job{}, err
+	}
+	if err := s.gate(ctx, tx); err != nil {
+		return Application{}, Deployment{}, Job{}, err
+	}
+	appID := newID()
+	depID := newID()
+	name, err := id.ContainerName(appID)
+	if err != nil {
+		return Application{}, Deployment{}, Job{}, err
+	}
+	_, err = tx.Exec(ctx, `
+		INSERT INTO applications (
+			id, name, repo_url, branch, dockerfile_path, host_port, container_port, desired_state
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, 'running')
+	`, appID, normalized.Name, normalized.RepoURL, normalized.Branch, normalized.DockerfilePath, normalized.HostPort, normalized.ContainerPort)
+	if isPortConflict(err) {
+		return Application{}, Deployment{}, Job{}, ErrPortInUse
+	}
+	if err != nil {
+		return Application{}, Deployment{}, Job{}, err
+	}
+	if err := insertDeployment(ctx, tx, depID, appID, normalized); err != nil {
+		return Application{}, Deployment{}, Job{}, err
+	}
+	payload, err := json.Marshal(jobspec.Deploy{
+		ApplicationID:  appID,
+		DeploymentID:   depID,
+		RepoURL:        normalized.RepoURL,
+		Branch:         normalized.Branch,
+		DockerfilePath: normalized.DockerfilePath,
+		HostPort:       normalized.HostPort,
+		ContainerPort:  normalized.ContainerPort,
+		ContainerName:  name,
+	})
+	if err != nil {
+		return Application{}, Deployment{}, Job{}, err
+	}
+	jobID := newID()
+	if err := insertJob(ctx, tx, jobID, appID, &depID, "deploy", payload); err != nil {
+		return Application{}, Deployment{}, Job{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Application{}, Deployment{}, Job{}, err
+	}
+	return s.loadDeployResult(ctx, appID, depID, jobID)
+}
+
+// Redeploy queues another deploy of the stored definition.
+func (s *Store) Redeploy(ctx context.Context, appID string) (Application, Deployment, Job, error) {
+	if !validID(appID) {
+		return Application{}, Deployment{}, Job{}, ErrNotFound
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Application{}, Deployment{}, Job{}, err
+	}
+	defer tx.Rollback(ctx)
+	if err := s.reap(ctx, tx); err != nil {
+		return Application{}, Deployment{}, Job{}, err
+	}
+	if err := s.gate(ctx, tx); err != nil {
+		return Application{}, Deployment{}, Job{}, err
+	}
+	var in AppInput
+	err = tx.QueryRow(ctx, `
+		SELECT name, repo_url, branch, dockerfile_path, host_port, container_port
+		FROM applications WHERE id=$1 FOR UPDATE
+	`, appID).Scan(&in.Name, &in.RepoURL, &in.Branch, &in.DockerfilePath, &in.HostPort, &in.ContainerPort)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Application{}, Deployment{}, Job{}, ErrNotFound
+	}
+	if err != nil {
+		return Application{}, Deployment{}, Job{}, err
+	}
+	if err := rejectActiveJob(ctx, tx, appID); err != nil {
+		return Application{}, Deployment{}, Job{}, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE applications SET desired_state='running', updated_at=now() WHERE id=$1`, appID); err != nil {
+		return Application{}, Deployment{}, Job{}, err
+	}
+	depID := newID()
+	if err := insertDeployment(ctx, tx, depID, appID, in); err != nil {
+		return Application{}, Deployment{}, Job{}, err
+	}
+	name, err := id.ContainerName(appID)
+	if err != nil {
+		return Application{}, Deployment{}, Job{}, err
+	}
+	payload, err := json.Marshal(jobspec.Deploy{
+		ApplicationID:  appID,
+		DeploymentID:   depID,
+		RepoURL:        in.RepoURL,
+		Branch:         in.Branch,
+		DockerfilePath: in.DockerfilePath,
+		HostPort:       in.HostPort,
+		ContainerPort:  in.ContainerPort,
+		ContainerName:  name,
+	})
+	if err != nil {
+		return Application{}, Deployment{}, Job{}, err
+	}
+	jobID := newID()
+	if err := insertJob(ctx, tx, jobID, appID, &depID, "deploy", payload); err != nil {
+		return Application{}, Deployment{}, Job{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Application{}, Deployment{}, Job{}, err
+	}
+	return s.loadDeployResult(ctx, appID, depID, jobID)
+}
+
+// StopApplication queues removal of the application's container.
+func (s *Store) StopApplication(ctx context.Context, appID string) (Job, error) {
+	if !validID(appID) {
+		return Job{}, ErrNotFound
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Job{}, err
+	}
+	defer tx.Rollback(ctx)
+	if err := s.reap(ctx, tx); err != nil {
+		return Job{}, err
+	}
+	if err := s.gate(ctx, tx); err != nil {
+		return Job{}, err
+	}
+	var exists bool
+	err = tx.QueryRow(ctx, `SELECT true FROM applications WHERE id=$1 FOR UPDATE`, appID).Scan(&exists)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Job{}, ErrNotFound
+	}
+	if err != nil {
+		return Job{}, err
+	}
+	if err := rejectActiveJob(ctx, tx, appID); err != nil {
+		return Job{}, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE applications SET desired_state='stopped', updated_at=now() WHERE id=$1`, appID); err != nil {
+		return Job{}, err
+	}
+	name, err := id.ContainerName(appID)
+	if err != nil {
+		return Job{}, err
+	}
+	payload, err := json.Marshal(jobspec.Stop{ApplicationID: appID, ContainerName: name})
+	if err != nil {
+		return Job{}, err
+	}
+	jobID := newID()
+	if err := insertJob(ctx, tx, jobID, appID, nil, "stop", payload); err != nil {
+		return Job{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Job{}, err
+	}
+	return s.getJob(ctx, jobID)
+}
+
+// ListApplications returns applications without log text.
+func (s *Store) ListApplications(ctx context.Context) ([]Application, error) {
+	rows, err := s.pool.Query(ctx, applicationSelect+` ORDER BY created_at DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Application{}
+	for rows.Next() {
+		app, err := scanApplication(rows)
+		if err != nil {
+			return nil, err
+		}
+		app.LogTail = ""
+		out = append(out, app)
+	}
+	return out, rows.Err()
+}
+
+// GetApplication returns the application, recent deployments, and recent jobs.
+func (s *Store) GetApplication(ctx context.Context, appID string) (ApplicationDetail, error) {
+	if !validID(appID) {
+		return ApplicationDetail{}, ErrNotFound
+	}
+	app, err := s.getApp(ctx, appID)
+	if err != nil {
+		return ApplicationDetail{}, err
+	}
+	deps, err := s.listDeployments(ctx, appID)
+	if err != nil {
+		return ApplicationDetail{}, err
+	}
+	jobs, err := s.listJobs(ctx, appID)
+	if err != nil {
+		return ApplicationDetail{}, err
+	}
+	return ApplicationDetail{Application: app, Deployments: deps, Jobs: jobs}, nil
+}
+
+// GetDeployment returns one deployment.
+func (s *Store) GetDeployment(ctx context.Context, depID string) (Deployment, error) {
+	if !validID(depID) {
+		return Deployment{}, ErrNotFound
+	}
+	row := s.pool.QueryRow(ctx, deploymentSelect+` WHERE id=$1`, depID)
+	dep, err := scanDeployment(row)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Deployment{}, ErrNotFound
+	}
+	return dep, err
+}
+
+// Logs returns the stored log tail.
+func (s *Store) Logs(ctx context.Context, appID string) (LogView, error) {
+	app, err := s.getApp(ctx, appID)
+	if err != nil {
+		return LogView{}, err
+	}
+	return LogView{
+		ApplicationID:  app.ID,
+		Logs:           app.LogTail,
+		ObservedStatus: app.ObservedStatus,
+		ObservedAt:     app.ObservedAt,
+	}, nil
+}
+
+// ClaimJob marks the oldest queued job as running.
+func (s *Store) ClaimJob(ctx context.Context) (Job, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Job{}, err
+	}
+	defer tx.Rollback(ctx)
+	if err := s.reap(ctx, tx); err != nil {
+		return Job{}, err
+	}
+	row := tx.QueryRow(ctx, `
+		WITH next AS (
+			SELECT id FROM jobs
+			WHERE status = 'queued'
+			ORDER BY created_at
+			FOR UPDATE SKIP LOCKED
+			LIMIT 1
+		)
+		UPDATE jobs j
+		SET status = 'running', started_at = now()
+		FROM next
+		WHERE j.id = next.id
+		RETURNING j.id, j.application_id, j.deployment_id, j.type, j.status, j.payload, j.error, j.created_at, j.started_at, j.finished_at
+	`)
+	job, err := scanJob(row)
+	if errors.Is(err, pgx.ErrNoRows) {
+		if err := tx.Commit(ctx); err != nil {
+			return Job{}, err
+		}
+		return Job{}, ErrNoJob
+	}
+	if err != nil {
+		return Job{}, err
+	}
+	if job.DeploymentID != "" {
+		if _, err := tx.Exec(ctx, `UPDATE deployments SET status='running' WHERE id=$1 AND status='queued'`, job.DeploymentID); err != nil {
+			return Job{}, err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Job{}, err
+	}
+	return job, nil
+}
+
+// FinishJob records a terminal result. Repeating a finished job succeeds without changing it.
+func (s *Store) FinishJob(ctx context.Context, jobID string, res JobResult) error {
+	if res.Status != "succeeded" && res.Status != "failed" {
+		return ErrInvalid
+	}
+	if !validID(jobID) {
+		return ErrNotFound
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var status, appID, jobType string
+	var depID *string
+	err = tx.QueryRow(ctx, `SELECT status, application_id, deployment_id, type FROM jobs WHERE id=$1 FOR UPDATE`, jobID).
+		Scan(&status, &appID, &depID, &jobType)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if status == "succeeded" || status == "failed" {
+		return nil
+	}
+	if status != "running" {
+		return ErrInvalid
+	}
+	res.Error = tail(res.Error, 4000)
+	res.Logs = tail(res.Logs, 16000)
+	resultJSON, err := json.Marshal(map[string]string{
+		"container_id": res.ContainerID,
+		"image_ref":    res.ImageRef,
+		"logs":         res.Logs,
+	})
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE jobs SET status=$2, error=$3, result=$4::jsonb, finished_at=now() WHERE id=$1
+	`, jobID, res.Status, res.Error, string(resultJSON)); err != nil {
+		return err
+	}
+	if depID != nil {
+		if _, err := tx.Exec(ctx, `
+			UPDATE deployments
+			SET status=$2, error=$3, image_ref=$4, container_id=$5, finished_at=now()
+			WHERE id=$1
+		`, *depID, res.Status, res.Error, res.ImageRef, res.ContainerID); err != nil {
+			return err
+		}
+	}
+	switch jobType {
+	case "deploy":
+		if res.Status == "succeeded" {
+			_, err = tx.Exec(ctx, `
+				UPDATE applications
+				SET container_id=$2, image_ref=$3, observed_status='running', desired_state='running',
+				    log_tail=$4, observed_at=now(), updated_at=now()
+				WHERE id=$1
+			`, appID, res.ContainerID, res.ImageRef, res.Logs)
+		} else if res.Logs != "" {
+			_, err = tx.Exec(ctx, `UPDATE applications SET log_tail=$2, updated_at=now() WHERE id=$1`, appID, res.Logs)
+		}
+	case "stop":
+		if res.Status == "succeeded" {
+			_, err = tx.Exec(ctx, `
+				UPDATE applications
+				SET desired_state='stopped', container_id='', observed_status='missing',
+				    log_tail=CASE WHEN $2 <> '' THEN $2 ELSE log_tail END,
+				    observed_at=now(), updated_at=now()
+				WHERE id=$1
+			`, appID, res.Logs)
+		}
+	}
+	if err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func lockSingleton(ctx context.Context, tx pgx.Tx) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(4815162342)`)
+	return err
+}
+
+func (s *Store) gate(ctx context.Context, tx pgx.Tx) error {
+	if err := lockSingleton(ctx, tx); err != nil {
+		return err
+	}
+	var status, mode string
+	var fresh bool
+	err := tx.QueryRow(ctx, `
+		SELECT status, runtime_mode,
+		       last_seen_at IS NOT NULL AND last_seen_at > now() - ($1 * interval '1 second')
+		FROM docker_environments
+		LIMIT 1
+		FOR UPDATE
+	`, runtime.AgentFreshSeconds).Scan(&status, &mode, &fresh)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrAgentOffline
+	}
+	if err != nil {
+		return err
+	}
+	if !fresh {
+		return ErrAgentOffline
+	}
+	if status != "connected" || mode != "standalone" {
+		return ErrModeMismatch
+	}
+	return nil
+}
+
+func (s *Store) reap(ctx context.Context, tx pgx.Tx) error {
+	if _, err := tx.Exec(ctx, `
+		UPDATE deployments d
+		SET status='failed', error='処理が時間内に完了しませんでした', finished_at=now()
+		FROM jobs j
+		WHERE d.id = j.deployment_id
+		  AND j.status='running'
+		  AND j.started_at < now() - interval '30 minutes'
+		  AND d.status IN ('queued', 'running')
+	`); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `
+		UPDATE jobs
+		SET status='failed', error='処理が時間内に完了しませんでした', finished_at=now()
+		WHERE status='running' AND started_at < now() - interval '30 minutes'
+	`)
+	return err
+}
+
+func rejectActiveJob(ctx context.Context, tx pgx.Tx, appID string) error {
+	var active bool
+	err := tx.QueryRow(ctx, `
+		SELECT exists(
+			SELECT 1 FROM jobs WHERE application_id=$1 AND status IN ('queued', 'running')
+		)
+	`, appID).Scan(&active)
+	if err != nil {
+		return err
+	}
+	if active {
+		return ErrJobActive
+	}
+	return nil
+}
+
+func insertDeployment(ctx context.Context, tx pgx.Tx, depID, appID string, in AppInput) error {
+	_, err := tx.Exec(ctx, `
+		INSERT INTO deployments (
+			id, application_id, repo_url, branch, dockerfile_path, host_port, container_port, status
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, 'queued')
+	`, depID, appID, in.RepoURL, in.Branch, in.DockerfilePath, in.HostPort, in.ContainerPort)
+	return err
+}
+
+func insertJob(ctx context.Context, tx pgx.Tx, jobID, appID string, depID *string, jobType string, payload []byte) error {
+	_, err := tx.Exec(ctx, `
+		INSERT INTO jobs (id, application_id, deployment_id, type, status, payload)
+		VALUES ($1, $2, $3, $4, 'queued', $5::jsonb)
+	`, jobID, appID, depID, jobType, string(payload))
+	return err
+}
+
+func (s *Store) loadDeployResult(ctx context.Context, appID, depID, jobID string) (Application, Deployment, Job, error) {
+	app, err := s.getApp(ctx, appID)
+	if err != nil {
+		return Application{}, Deployment{}, Job{}, err
+	}
+	dep, err := s.GetDeployment(ctx, depID)
+	if err != nil {
+		return Application{}, Deployment{}, Job{}, err
+	}
+	job, err := s.getJob(ctx, jobID)
+	if err != nil {
+		return Application{}, Deployment{}, Job{}, err
+	}
+	return app, dep, job, nil
+}
+
+func (s *Store) getApp(ctx context.Context, appID string) (Application, error) {
+	if !validID(appID) {
+		return Application{}, ErrNotFound
+	}
+	app, err := scanApplication(s.pool.QueryRow(ctx, applicationSelect+` WHERE id=$1`, appID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Application{}, ErrNotFound
+	}
+	return app, err
+}
+
+func (s *Store) listDeployments(ctx context.Context, appID string) ([]Deployment, error) {
+	rows, err := s.pool.Query(ctx, deploymentSelect+` WHERE application_id=$1 ORDER BY created_at DESC LIMIT 20`, appID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Deployment{}
+	for rows.Next() {
+		item, err := scanDeployment(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, item)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) listJobs(ctx context.Context, appID string) ([]Job, error) {
+	rows, err := s.pool.Query(ctx, jobSelect+` WHERE application_id=$1 ORDER BY created_at DESC LIMIT 20`, appID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Job{}
+	for rows.Next() {
+		item, err := scanJob(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, item)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) getJob(ctx context.Context, jobID string) (Job, error) {
+	job, err := scanJob(s.pool.QueryRow(ctx, jobSelect+` WHERE id=$1`, jobID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Job{}, ErrNotFound
+	}
+	return job, err
+}
+
+const applicationSelect = `
+	SELECT id, name, repo_url, branch, dockerfile_path, host_port, container_port,
+	       desired_state, observed_status, container_id, image_ref, log_tail,
+	       observed_at, created_at, updated_at
+	FROM applications
+`
+
+const deploymentSelect = `
+	SELECT id, application_id, repo_url, branch, dockerfile_path, host_port, container_port,
+	       status, image_ref, container_id, error, created_at, finished_at
+	FROM deployments
+`
+
+const jobSelect = `
+	SELECT id, application_id, deployment_id, type, status, payload, error, created_at, started_at, finished_at
+	FROM jobs
+`
+
+func scanApplication(row pgx.Row) (Application, error) {
+	var app Application
+	err := row.Scan(
+		&app.ID, &app.Name, &app.RepoURL, &app.Branch, &app.DockerfilePath, &app.HostPort, &app.ContainerPort,
+		&app.DesiredState, &app.ObservedStatus, &app.ContainerID, &app.ImageRef, &app.LogTail,
+		&app.ObservedAt, &app.CreatedAt, &app.UpdatedAt,
+	)
+	return app, err
+}
+
+func scanDeployment(row pgx.Row) (Deployment, error) {
+	var dep Deployment
+	err := row.Scan(
+		&dep.ID, &dep.ApplicationID, &dep.RepoURL, &dep.Branch, &dep.DockerfilePath, &dep.HostPort, &dep.ContainerPort,
+		&dep.Status, &dep.ImageRef, &dep.ContainerID, &dep.Error, &dep.CreatedAt, &dep.FinishedAt,
+	)
+	return dep, err
+}
+
+func scanJob(row pgx.Row) (Job, error) {
+	var job Job
+	var depID *string
+	err := row.Scan(
+		&job.ID, &job.ApplicationID, &depID, &job.Type, &job.Status, &job.Payload, &job.Error,
+		&job.CreatedAt, &job.StartedAt, &job.FinishedAt,
+	)
+	if err != nil {
+		return Job{}, err
+	}
+	if depID != nil {
+		job.DeploymentID = *depID
+	}
+	if len(job.Payload) == 0 {
+		job.Payload = json.RawMessage(`{}`)
+	}
+	return job, nil
+}
+
+func isPortConflict(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.ConstraintName == "applications_host_port_key"
+}

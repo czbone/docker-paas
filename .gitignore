@@ -1,0 +1,10 @@
+.git
+ui/node_modules
+ui/dist
+ui/.astro
+data
+bin
+*.exe
+.env
+deploy/.env
+**/.DS_Store

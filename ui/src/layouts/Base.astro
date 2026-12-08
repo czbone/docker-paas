@@ -1,0 +1,41 @@
+---
+import "../styles/global.css";
+
+interface Props {
+  title: string;
+  email?: string | null;
+  refresh?: boolean;
+}
+
+const { title, email = null, refresh = false } = Astro.props;
+---
+
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>{title} · docker-paas</title>
+    {refresh && <meta http-equiv="refresh" content="3" />}
+    <link rel="icon" href="/favicon.svg" />
+  </head>
+  <body>
+    <div class="shell">
+      <header class="topbar">
+        <a class="brand" href="/apps">
+          <strong>docker-paas</strong>
+          <span>単一サーバーのアプリケーション</span>
+        </a>
+        {email && (
+          <form method="post" action="/api/v1/logout">
+            <button class="secondary" type="submit">{email} からログアウト</button>
+          </form>
+        )}
+      </header>
+      <main>
+        <slot />
+      </main>
+    </div>
+  </body>
+</html>

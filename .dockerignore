@@ -1,0 +1,11 @@
+.git
+ui/node_modules
+ui/dist
+ui/.astro
+data
+bin
+*.exe
+planning
+docs
+**/*.md
+**/*_test.go
