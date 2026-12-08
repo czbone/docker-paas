@@ -173,6 +173,10 @@ ADMIN_INITIAL_PASSWORD=$(tr -d '\n' < "${DATA_DIR}/secrets/admin_password")
 EOF
 chmod 600 "${DATA_DIR}/.env"
 
+# 秘密情報を書いたあと、ソースとイメージは通常の権限で作る。
+# umask 077 のままだと package.json が 0600 でイメージに入り、管理画面が起動しない。
+umask 022
+
 resolve_source
 
 if [[ ! -f "${SRC}/deploy/compose.yaml" ]]; then
