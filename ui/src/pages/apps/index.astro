@@ -1,6 +1,7 @@
 ---
 import Base from "../../layouts/Base.astro";
 import {
+  appAccessURL,
   environmentLabel,
   formatTime,
   loadJSON,
@@ -51,6 +52,7 @@ const envText = environmentLabel(env);
           </div>
           <p class="meta">{app.repo_url}</p>
           <p class="meta">ホスト {app.host_port} → コンテナ {app.container_port}</p>
+          <p class="meta">{appAccessURL(Astro.url, app.host_port)}</p>
         </a>
       ))}
     </div>

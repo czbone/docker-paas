@@ -141,6 +141,11 @@ export function environmentLabel(env: Environment | undefined): { title: string;
   return { title: "未確認", detail: "Docker の状態をまだ判定できていません" };
 }
 
+export function appAccessURL(pageURL: URL, hostPort: number): string {
+  const host = pageURL.hostname.includes(":") ? `[${pageURL.hostname}]` : pageURL.hostname;
+  return `${pageURL.protocol}//${host}:${hostPort}`;
+}
+
 export function desiredLabel(value: string): string {
   return value === "running" ? "稼働" : value === "stopped" ? "停止" : value;
 }

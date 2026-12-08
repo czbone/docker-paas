@@ -1,6 +1,7 @@
 ---
 import Base from "../../layouts/Base.astro";
 import {
+  appAccessURL,
   desiredLabel,
   errorMessage,
   formatTime,
@@ -27,6 +28,7 @@ const active = jobs.some((job) => job.status === "queued" || job.status === "run
 const message = errorMessage(Astro.url.searchParams.get("error"));
 const latest = deployments[0];
 const latestError = latest?.status === "failed" ? latest.error : "";
+const accessURL = app ? appAccessURL(Astro.url, app.host_port) : "";
 ---
 
 <Base title={app?.name ?? "アプリケーション"} email={me.data.email} refresh={active}>
@@ -56,6 +58,7 @@ const latestError = latest?.status === "failed" ? latest.error : "";
         <p>リポジトリ <a href={app.repo_url}>{app.repo_url}</a></p>
         <p>ブランチ {app.branch || "既定ブランチ"} / Dockerfile <code>{app.dockerfile_path}</code></p>
         <p>ホスト {app.host_port} → コンテナ {app.container_port}</p>
+        <p>アクセス <a href={accessURL}>{accessURL}</a></p>
         <p>イメージ {app.image_ref || "—"}</p>
         <p>コンテナ {app.container_id || "—"}</p>
         <p>最終確認 {formatTime(app.observed_at)}</p>
