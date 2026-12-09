@@ -191,7 +191,8 @@ if command -v curl >/dev/null 2>&1; then
   i=0
   while [[ "$i" -lt 60 ]]; do
     i=$((i + 1))
-    if curl -fsS -o /dev/null "http://127.0.0.1:8000/login"; then
+    # 起動直後は接続が切れる。再試行中の curl の表示は出さない。
+    if curl -fs -o /dev/null "http://127.0.0.1:8000/login" 2>/dev/null; then
       ready=1
       break
     fi
