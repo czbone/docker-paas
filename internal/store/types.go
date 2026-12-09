@@ -124,11 +124,12 @@ type EngineReport struct {
 
 // JobResult is the agent's report for one job.
 type JobResult struct {
-	Status      string `json:"status"`
-	Error       string `json:"error"`
-	ContainerID string `json:"container_id"`
-	ImageRef    string `json:"image_ref"`
-	Logs        string `json:"logs"`
+	Status         string `json:"status"`
+	Error          string `json:"error"`
+	ContainerID    string `json:"container_id"`
+	ImageRef       string `json:"image_ref"`
+	Logs           string `json:"logs"`
+	ObservedStatus string `json:"observed_status"`
 }
 
 // AppInput is the validated application definition stored by this package.

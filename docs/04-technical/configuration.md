@@ -1,0 +1,47 @@
+# 設定
+
+- ステータス: 確定
+- 更新日: 2026-12-09
+
+導入時のファイル配置は [導入構成](../02-architecture/deployment-architecture.md) です。
+
+## Control Plane
+
+| 変数 | 必須 | 意味 |
+|---|---|---|
+| `DATABASE_URL` | はい | PostgreSQL の接続文字列 |
+| `AGENT_TOKEN` | はい | Agent API の Bearer token。空は認証を通さない |
+| `ADMIN_EMAIL` | いいえ | 初期管理者のメール。空または未設定の既定は `admin@localhost` |
+| `ADMIN_INITIAL_PASSWORD` | 利用者がゼロのとき | 初期パスワード。利用者がいれば未使用 |
+| `HTTP_ADDR` | いいえ | 待受アドレス。Compose では `:8080` |
+
+Compose の PostgreSQL は、ユーザー `dockerpaas`、データベース `dockerpaas`、パスワード `POSTGRES_PASSWORD` です。
+
+## Agent
+
+| 変数 | 意味 |
+|---|---|
+| `CONTROL_PLANE_URL` | Control Plane のベース URL。Compose では `http://control-plane:8080` |
+| `AGENT_TOKEN` | Control Plane と同じトークン |
+| `DOCKER_SOCKET` | 未設定時は `/var/run/docker.sock` |
+| `WORK_DIR` | clone の親ディレクトリ。Compose では `/var/lib/docker-paas/builds` |
+
+## 管理 UI
+
+| 変数 | 意味 |
+|---|---|
+| `CONTROL_PLANE_URL` | 中継先。Compose では `http://control-plane:8080` |
+| `HOST` | 待受。Compose では `0.0.0.0` |
+| `PORT` | 待受ポート。Compose では `8000` |
+
+## インストーラ
+
+| 変数 | 意味 |
+|---|---|
+| `DOCKER_PAAS_REPO` | `curl` 導入で取得する Git リポジトリ。既定は `https://github.com/czbone/docker-paas.git` |
+| `DOCKER_PAAS_REF` | 取得する ref。既定は `main` |
+| `ADMIN_EMAIL` | 秘密情報を書くときの管理者メール。既定は `admin@localhost` |
+
+開発用の例は [deploy/env.example](../../deploy/env.example) です。サーバーでは使いません。
+
+Store の自動テストが読む `DOCKER_PAAS_TEST_DATABASE` は、起動用の設定ではありません。手順は [ローカル PostgreSQL でのテスト](../05-quality/local-postgresql.md) です。

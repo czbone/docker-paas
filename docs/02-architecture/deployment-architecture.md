@@ -1,0 +1,40 @@
+# 導入構成
+
+- ステータス: 確定
+- 更新日: 2026-12-09
+
+サーバーへの導入と手元での起動手順は [stage-1-install-and-run.md](../stage-1-install-and-run.md) です。
+
+## サーバー
+
+インストーラは root と Linux を確認し、Docker と Compose を確認または導入したあと、`/data/docker-paas` に次を置きます。
+
+| パス | 内容 |
+|---|---|
+| `secrets/postgres_password` | PostgreSQL のパスワード |
+| `secrets/agent_token` | Agent の Bearer token |
+| `secrets/admin_password` | 初期管理者のパスワード |
+| `.env` | Compose が読む環境変数 |
+
+空でない秘密情報ファイルがあるときは再利用します。シンボリックリンクの秘密情報は拒否します。
+
+その後、`docker compose up -d --build` で PostgreSQL、Control Plane、Agent、管理 UI を起動します。PostgreSQL のデータは named volume `postgres-data` です。管理 UI だけが `8000:8000` で公開されます。
+
+`curl` 経由のインストーラは `https://github.com/czbone/docker-paas.git` の `main` を取得してビルドします。`DOCKER_PAAS_REPO` と `DOCKER_PAAS_REF` で取得先を変更できます。手元の `deploy/install.sh` から実行したときは、そのディレクトリのソースをビルドし、リモートは取得しません。
+
+## 手元
+
+Docker と Compose プラグインがあるマシンでは、`deploy/env.example` を `.env` にコピーし、`deploy/compose.yaml` で起動できます。example のパスワードは開発用です。サーバーではインストーラが生成した秘密情報を使います。
+
+## プロセスの設定
+
+| 変数 | 役割 |
+|---|---|
+| `DATABASE_URL` | Control Plane の PostgreSQL 接続 |
+| `AGENT_TOKEN` | Control Plane と Agent で共有するトークン |
+| `ADMIN_EMAIL` | 初期管理者のメール。既定は `admin@localhost` |
+| `ADMIN_INITIAL_PASSWORD` | 利用者がいないときの初期パスワード |
+| `HTTP_ADDR` | Control Plane の待受。Compose 内では `:8080` |
+| `CONTROL_PLANE_URL` | Agent と管理 UI が呼ぶ Control Plane |
+| `DOCKER_SOCKET` | Agent が使う Docker Socket。既定は `/var/run/docker.sock` |
+| `WORK_DIR` | Agent の clone 先。Compose では `/var/lib/docker-paas/builds` |

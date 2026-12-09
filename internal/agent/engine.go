@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -13,9 +14,13 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
+const apiTimeout = 30 * time.Second
+
 const maxBuildContext = 256 << 20
+const maxBuildLog = 64 << 10
 
 // EngineInfo is the Docker state the control plane compares with the registered runtime mode.
 type EngineInfo struct {
@@ -48,6 +53,7 @@ type Docker struct {
 	client     *http.Client
 	mu         sync.Mutex
 	apiVersion string
+	baseURL    string
 }
 
 // NewDocker returns a client for the given socket path.
@@ -103,7 +109,11 @@ func (d *Docker) do(ctx context.Context, method, path string, body io.Reader, co
 }
 
 func (d *Docker) roundTrip(ctx context.Context, method, path string, body io.Reader, contentType string) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, method, "http://docker"+path, body)
+	base := d.baseURL
+	if base == "" {
+		base = "http://docker"
+	}
+	req, err := http.NewRequestWithContext(ctx, method, base+path, body)
 	if err != nil {
 		return nil, err
 	}
@@ -115,6 +125,8 @@ func (d *Docker) roundTrip(ctx context.Context, method, path string, body io.Rea
 
 // Info reads the engine version and Swarm state.
 func (d *Docker) Info(ctx context.Context) (EngineInfo, error) {
+	ctx, cancel := context.WithTimeout(ctx, apiTimeout)
+	defer cancel()
 	resp, err := d.do(ctx, http.MethodGet, "/info", nil, "")
 	if err != nil {
 		return EngineInfo{}, err
@@ -160,9 +172,19 @@ func (d *Docker) BuildImage(ctx context.Context, contextDir, dockerfile, tag str
 	return readBuildLog(resp.Body)
 }
 
-// RemoveContainer deletes a container by name. A missing container is success.
-func (d *Docker) RemoveContainer(ctx context.Context, name string) error {
-	resp, err := d.do(ctx, http.MethodDelete, "/containers/"+url.PathEscape(name)+"?force=true", nil, "")
+// RemoveContainer deletes a container after checking its management labels.
+// A missing container is success. A name match with different labels is a failure.
+func (d *Docker) RemoveContainer(ctx context.Context, name, applicationID string) error {
+	owned, found, err := d.inspectOwned(ctx, name, applicationID)
+	if err != nil || !found {
+		return err
+	}
+	if !owned {
+		return errors.New("コンテナの所有者が一致しないため削除しませんでした")
+	}
+	deleteCtx, cancel := context.WithTimeout(ctx, apiTimeout)
+	defer cancel()
+	resp, err := d.do(deleteCtx, http.MethodDelete, "/containers/"+url.PathEscape(name)+"?force=true", nil, "")
 	if err != nil {
 		return err
 	}
@@ -173,8 +195,43 @@ func (d *Docker) RemoveContainer(ctx context.Context, name string) error {
 	return readAPIError(resp)
 }
 
+func (d *Docker) inspectOwned(ctx context.Context, name, applicationID string) (owned, found bool, err error) {
+	inspectCtx, cancel := context.WithTimeout(ctx, apiTimeout)
+	defer cancel()
+	resp, err := d.do(inspectCtx, http.MethodGet, "/containers/"+url.PathEscape(name)+"/json", nil, "")
+	if err != nil {
+		return false, false, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return false, false, nil
+	}
+	if resp.StatusCode >= 300 {
+		return false, false, readAPIError(resp)
+	}
+	var body struct {
+		Name   string `json:"Name"`
+		Config struct {
+			Labels map[string]string `json:"Labels"`
+		} `json:"Config"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		return false, false, err
+	}
+	if strings.TrimPrefix(body.Name, "/") != name {
+		return false, true, nil
+	}
+	return ownsContainer(applicationID, body.Config.Labels), true, nil
+}
+
+func ownsContainer(applicationID string, labels map[string]string) bool {
+	return applicationID != "" && labels["docker-paas.managed"] == "true" && labels["docker-paas.application-id"] == applicationID
+}
+
 // RunContainer creates and starts a container.
 func (d *Docker) RunContainer(ctx context.Context, spec ContainerSpec) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, apiTimeout)
+	defer cancel()
 	port := fmt.Sprintf("%d/tcp", spec.ContainerPort)
 	payload := map[string]any{
 		"Image":  spec.Image,
@@ -222,6 +279,8 @@ func (d *Docker) RunContainer(ctx context.Context, spec ContainerSpec) (string, 
 
 // ContainerLogs returns the tail of a container's stdout and stderr.
 func (d *Docker) ContainerLogs(ctx context.Context, id string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, apiTimeout)
+	defer cancel()
 	resp, err := d.do(ctx, http.MethodGet, "/containers/"+url.PathEscape(id)+"/logs?stdout=1&stderr=1&tail=200", nil, "")
 	if err != nil {
 		return "", err
@@ -235,8 +294,10 @@ func (d *Docker) ContainerLogs(ctx context.Context, id string) (string, error) {
 
 // ListManaged returns containers this platform started.
 func (d *Docker) ListManaged(ctx context.Context) ([]Observation, error) {
+	listCtx, cancel := context.WithTimeout(ctx, apiTimeout)
+	defer cancel()
 	filters := url.QueryEscape(`{"label":["docker-paas.managed=true"]}`)
-	resp, err := d.do(ctx, http.MethodGet, "/containers/json?all=1&filters="+filters, nil, "")
+	resp, err := d.do(listCtx, http.MethodGet, "/containers/json?all=1&filters="+filters, nil, "")
 	if err != nil {
 		return nil, err
 	}
@@ -286,6 +347,19 @@ func readAPIError(resp *http.Response) error {
 	return fmt.Errorf("docker api %d: %s", resp.StatusCode, body.Message)
 }
 
+func rememberTail(b *strings.Builder, s string) {
+	if s == "" {
+		return
+	}
+	b.WriteString(s)
+	if b.Len() <= maxBuildLog {
+		return
+	}
+	text := b.String()
+	b.Reset()
+	b.WriteString(text[len(text)-maxBuildLog:])
+}
+
 func readBuildLog(r io.Reader) (string, error) {
 	dec := json.NewDecoder(r)
 	var b strings.Builder
@@ -303,15 +377,13 @@ func readBuildLog(r io.Reader) (string, error) {
 			return b.String(), err
 		}
 		if msg.Stream != "" {
-			b.WriteString(msg.Stream)
+			rememberTail(&b, msg.Stream)
 		} else if msg.Status != "" {
-			b.WriteString(msg.Status)
-			b.WriteByte('\n')
+			rememberTail(&b, msg.Status+"\n")
 		}
 		if msg.Error != "" {
 			buildErr = msg.Error
-			b.WriteString(msg.Error)
-			b.WriteByte('\n')
+			rememberTail(&b, msg.Error+"\n")
 		}
 	}
 	if buildErr != "" {

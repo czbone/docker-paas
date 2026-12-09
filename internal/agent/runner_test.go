@@ -16,6 +16,9 @@ type fakeEngine struct {
 	contextDir string
 	dockerfile string
 	buildErr   error
+	removeErr  error
+	runErr     error
+	removedApp string
 	id         string
 }
 
@@ -29,13 +32,17 @@ func (f *fakeEngine) BuildImage(_ context.Context, contextDir, dockerfile, _ str
 	return "built", nil
 }
 
-func (f *fakeEngine) RemoveContainer(context.Context, string) error {
+func (f *fakeEngine) RemoveContainer(_ context.Context, _ string, applicationID string) error {
 	f.calls = append(f.calls, "remove")
-	return nil
+	f.removedApp = applicationID
+	return f.removeErr
 }
 
 func (f *fakeEngine) RunContainer(context.Context, ContainerSpec) (string, error) {
 	f.calls = append(f.calls, "run")
+	if f.runErr != nil {
+		return "", f.runErr
+	}
 	if f.id == "" {
 		f.id = "container"
 	}
@@ -51,11 +58,72 @@ func TestDeployKeepsContainerWhenBuildFails(t *testing.T) {
 	engine := &fakeEngine{buildErr: errors.New("build failed")}
 	runner := &Runner{Engine: engine, WorkDir: t.TempDir(), Clone: writeDockerfile}
 	result := runner.Deploy(context.Background(), sampleDeploy(t))
-	if result.Status != "failed" {
-		t.Fatalf("status %s", result.Status)
+	if result.Status != "failed" || result.ObservedStatus != "" {
+		t.Fatalf("status %s observed %s", result.Status, result.ObservedStatus)
 	}
 	if len(engine.calls) != 1 || engine.calls[0] != "build" {
 		t.Fatalf("calls %v", engine.calls)
+	}
+}
+
+func TestDeployReportsMissingWhenStartFails(t *testing.T) {
+	engine := &fakeEngine{runErr: errors.New("port in use")}
+	runner := &Runner{Engine: engine, WorkDir: t.TempDir(), Clone: writeDockerfile}
+	job := sampleDeploy(t)
+	result := runner.Deploy(context.Background(), job)
+	if result.Status != "failed" || result.ObservedStatus != "missing" {
+		t.Fatalf("%+v", result)
+	}
+	if engine.removedApp != job.ApplicationID {
+		t.Fatalf("removed %s", engine.removedApp)
+	}
+	if stringsJoin(engine.calls) != "build,remove,run" {
+		t.Fatalf("calls %v", engine.calls)
+	}
+}
+
+func TestDeployKeepsStateWhenRemoveFails(t *testing.T) {
+	engine := &fakeEngine{removeErr: errors.New("owner mismatch")}
+	runner := &Runner{Engine: engine, WorkDir: t.TempDir(), Clone: writeDockerfile}
+	result := runner.Deploy(context.Background(), sampleDeploy(t))
+	if result.Status != "failed" || result.ObservedStatus != "" {
+		t.Fatalf("%+v", result)
+	}
+	if stringsJoin(engine.calls) != "build,remove" {
+		t.Fatalf("calls %v", engine.calls)
+	}
+}
+
+func TestDeployRemovesWorkDirWhenCloneFails(t *testing.T) {
+	work := t.TempDir()
+	job := sampleDeploy(t)
+	runner := &Runner{Engine: &fakeEngine{}, WorkDir: work, Clone: func(_ context.Context, _, _, dest string) error {
+		if err := os.MkdirAll(dest, 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(dest, "partial"), []byte("x"), 0o644); err != nil {
+			return err
+		}
+		return errors.New("clone failed")
+	}}
+	result := runner.Deploy(context.Background(), job)
+	if result.Status != "failed" {
+		t.Fatalf("%+v", result)
+	}
+	if _, err := os.Stat(filepath.Join(work, job.ApplicationID, job.DeploymentID)); !os.IsNotExist(err) {
+		t.Fatalf("workdir remains: %v", err)
+	}
+}
+
+func TestDeployRejectsOversizedTree(t *testing.T) {
+	previous := maxCloneBytes
+	maxCloneBytes = 4
+	t.Cleanup(func() { maxCloneBytes = previous })
+	engine := &fakeEngine{}
+	runner := &Runner{Engine: engine, WorkDir: t.TempDir(), Clone: writeDockerfile}
+	result := runner.Deploy(context.Background(), sampleDeploy(t))
+	if result.Status != "failed" || len(engine.calls) != 0 {
+		t.Fatalf("%+v calls %v", result, engine.calls)
 	}
 }
 

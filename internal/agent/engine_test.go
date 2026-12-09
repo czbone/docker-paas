@@ -1,0 +1,140 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestOwnsContainer(t *testing.T) {
+	labels := map[string]string{
+		"docker-paas.managed":        "true",
+		"docker-paas.application-id": "app",
+	}
+	if !ownsContainer("app", labels) {
+		t.Fatal("owned container was rejected")
+	}
+	if ownsContainer("other", labels) {
+		t.Fatal("different application was accepted")
+	}
+	labels["docker-paas.managed"] = "false"
+	if ownsContainer("app", labels) {
+		t.Fatal("unmanaged container was accepted")
+	}
+}
+
+func TestRemoveContainerRequiresLabels(t *testing.T) {
+	deleted := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/version":
+			_ = json.NewEncoder(w).Encode(map[string]string{"ApiVersion": "1.44"})
+		case strings.HasSuffix(r.URL.Path, "/json"):
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"Name": "/docker-paas-app-app",
+				"Config": map[string]any{
+					"Labels": map[string]string{
+						"docker-paas.managed":        "true",
+						"docker-paas.application-id": "someone-else",
+					},
+				},
+			})
+		case r.Method == http.MethodDelete:
+			deleted = true
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	docker := testDocker(srv)
+	err := docker.RemoveContainer(context.Background(), "docker-paas-app-app", "app")
+	if err == nil {
+		t.Fatal("expected ownership failure")
+	}
+	if deleted {
+		t.Fatal("container was deleted")
+	}
+}
+
+func TestRemoveContainerDeletesOwnedContainer(t *testing.T) {
+	deleted := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/version":
+			_ = json.NewEncoder(w).Encode(map[string]string{"ApiVersion": "1.44"})
+		case strings.HasSuffix(r.URL.Path, "/json"):
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"Name": "/docker-paas-app-app",
+				"Config": map[string]any{
+					"Labels": map[string]string{
+						"docker-paas.managed":        "true",
+						"docker-paas.application-id": "app",
+					},
+				},
+			})
+		case r.Method == http.MethodDelete:
+			deleted = true
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	if err := testDocker(srv).RemoveContainer(context.Background(), "docker-paas-app-app", "app"); err != nil {
+		t.Fatal(err)
+	}
+	if !deleted {
+		t.Fatal("owned container was not deleted")
+	}
+}
+
+func TestRemoveContainerMissingIsSuccess(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/version" {
+			_ = json.NewEncoder(w).Encode(map[string]string{"ApiVersion": "1.44"})
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	if err := testDocker(srv).RemoveContainer(context.Background(), "docker-paas-app-app", "app"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestInfoReturnsWhenContextEnds(t *testing.T) {
+	started := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, err := testDocker(srv).Info(ctx)
+	if err == nil {
+		t.Fatal("expected timeout")
+	}
+	if time.Since(start) > 2*time.Second {
+		t.Fatalf("call took %s", time.Since(start))
+	}
+	select {
+	case <-started:
+	default:
+		t.Fatal("request did not reach the server")
+	}
+}
+
+func testDocker(srv *httptest.Server) *Docker {
+	docker := NewDocker("unused")
+	docker.baseURL = srv.URL
+	docker.client = srv.Client()
+	return docker
+}

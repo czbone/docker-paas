@@ -116,6 +116,17 @@ func (s *Store) saveReport(ctx context.Context, rep EngineReport) (Environment, 
 	return scanEnvironment(rows)
 }
 
+func observedStatus(dockerState string) string {
+	switch strings.ToLower(dockerState) {
+	case "running", "restarting":
+		return "running"
+	case "exited", "dead":
+		return "exited"
+	default:
+		return "unknown"
+	}
+}
+
 func applyObservations(ctx context.Context, tx pgx.Tx, obs []ContainerObservation) error {
 	seen := make([]string, 0, len(obs))
 	for _, item := range obs {
@@ -129,11 +140,7 @@ func applyObservations(ctx context.Context, tx pgx.Tx, obs []ContainerObservatio
 				continue
 			}
 		}
-		status := "exited"
-		switch strings.ToLower(item.Status) {
-		case "running", "restarting":
-			status = "running"
-		}
+		status := observedStatus(item.Status)
 		seen = append(seen, appID)
 		_, err := tx.Exec(ctx, `
 			UPDATE applications

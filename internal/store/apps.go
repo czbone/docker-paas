@@ -359,6 +359,14 @@ func (s *Store) FinishJob(ctx context.Context, jobID string, res JobResult) erro
 				    log_tail=$4, observed_at=now(), updated_at=now()
 				WHERE id=$1
 			`, appID, res.ContainerID, res.ImageRef, res.Logs)
+		} else if res.ObservedStatus == "missing" {
+			_, err = tx.Exec(ctx, `
+				UPDATE applications
+				SET observed_status='missing', container_id='',
+				    log_tail=CASE WHEN $2 <> '' THEN $2 ELSE log_tail END,
+				    observed_at=now(), updated_at=now()
+				WHERE id=$1
+			`, appID, res.Logs)
 		} else if res.Logs != "" {
 			_, err = tx.Exec(ctx, `UPDATE applications SET log_tail=$2, updated_at=now() WHERE id=$1`, appID, res.Logs)
 		}

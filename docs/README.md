@@ -2,9 +2,46 @@
 
 このディレクトリが、実装の正本です。全体の設計案は [planning/docker-standalone-swarm-platform-spec.md](../planning/docker-standalone-swarm-platform-spec.md) にあり、ここより優先されません。
 
-## 索引
+導入手順は [stage-1-install-and-run.md](stage-1-install-and-run.md) です。振る舞いの規則は、次の資料です。
+
+## 基本設計
 
 | 資料 | 内容 |
 |---|---|
-| [stage-1-install-and-run.md](stage-1-install-and-run.md) | 単一サーバーへの導入と、公開 GitHub リポジトリの Dockerfile からの起動 |
-| [openapi.yaml](openapi.yaml) | Stage 1 の HTTP API |
+| [01-product/overview.md](01-product/overview.md) | 目的と、この確定範囲で行うこと |
+| [01-product/requirements.md](01-product/requirements.md) | 導入、ログイン、Environment、アプリケーションの要件 |
+| [01-product/terminology.md](01-product/terminology.md) | 用語 |
+| [02-architecture/system-architecture.md](02-architecture/system-architecture.md) | プロセスの境界と公開範囲 |
+| [02-architecture/component-design.md](02-architecture/component-design.md) | 各要素の責務 |
+| [02-architecture/runtime-architecture.md](02-architecture/runtime-architecture.md) | 単一の Standalone と、Swarm 検出時の拒否 |
+| [02-architecture/security-architecture.md](02-architecture/security-architecture.md) | セッション、Agent トークン、ビルドの権限 |
+| [02-architecture/deployment-architecture.md](02-architecture/deployment-architecture.md) | インストーラと Compose |
+
+## 詳細仕様
+
+| 資料 | 内容 |
+|---|---|
+| [03-specifications/docker-environment.md](03-specifications/docker-environment.md) | Environment の登録と接続状態 |
+| [03-specifications/standalone-runtime.md](03-specifications/standalone-runtime.md) | コンテナ、所有確認、観測 |
+| [03-specifications/application-management.md](03-specifications/application-management.md) | 入力、一覧、権限 |
+| [03-specifications/deployment.md](03-specifications/deployment.md) | デプロイと停止が残す状態 |
+| [03-specifications/build-system.md](03-specifications/build-system.md) | clone、ビルド、上限 |
+| [03-specifications/user-and-permissions.md](03-specifications/user-and-permissions.md) | 初期管理者とセッション |
+
+## 技術仕様
+
+| 資料 | 内容 |
+|---|---|
+| [04-technical/database-schema.md](04-technical/database-schema.md) | 表と制約 |
+| [04-technical/api-specification.md](04-technical/api-specification.md) | HTTP API の読み方 |
+| [openapi.yaml](openapi.yaml) | HTTP API のスキーマ |
+| [04-technical/agent-protocol.md](04-technical/agent-protocol.md) | Hello、Heartbeat、Job |
+| [04-technical/job-system.md](04-technical/job-system.md) | 排他と時間超過 |
+| [04-technical/error-handling.md](04-technical/error-handling.md) | 失敗したあとに残す状態 |
+| [04-technical/configuration.md](04-technical/configuration.md) | 環境変数 |
+
+## 品質
+
+| 資料 | 内容 |
+|---|---|
+| [05-quality/local-postgresql.md](05-quality/local-postgresql.md) | ローカル PostgreSQL で Store のテストを実行する手順 |

@@ -143,6 +143,10 @@ paths:
       responses:
         "202":
           description: 停止 Job を作成した
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StopResponse"
         "303":
           description: フォームのとき詳細へ移動する
         "401":
@@ -517,3 +521,11 @@ components:
           type: string
         logs:
           type: string
+        observed_status:
+          type: string
+          description: deploy の失敗でコンテナを削除済みのとき missing。省略または空は、アプリケーションの観測状態を変えない
+    StopResponse:
+      type: object
+      properties:
+        job:
+          $ref: "#/components/schemas/Job"

@@ -7,24 +7,37 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"docker-paas/internal/id"
 	"docker-paas/internal/jobspec"
 	"docker-paas/internal/validate"
 )
 
+const (
+	cloneTimeout = 5 * time.Minute
+	buildTimeout = 25 * time.Minute
+	jobTimeout   = 29 * time.Minute
+)
+
+// maxCloneBytes is the largest tree Deploy will build. Tests may lower it.
+var maxCloneBytes int64 = maxBuildContext
+
+var errCloneTooLarge = errors.New("clone too large")
+
 // Result is reported back to the control plane.
 type Result struct {
-	Status      string
-	Error       string
-	ContainerID string
-	ImageRef    string
-	Logs        string
+	Status         string
+	Error          string
+	ContainerID    string
+	ImageRef       string
+	Logs           string
+	ObservedStatus string
 }
 
 type builder interface {
 	BuildImage(ctx context.Context, contextDir, dockerfile, tag string) (string, error)
-	RemoveContainer(ctx context.Context, name string) error
+	RemoveContainer(ctx context.Context, name, applicationID string) error
 	RunContainer(ctx context.Context, spec ContainerSpec) (string, error)
 	ContainerLogs(ctx context.Context, id string) (string, error)
 }
@@ -58,23 +71,35 @@ func (r *Runner) Deploy(ctx context.Context, p jobspec.Deploy) Result {
 		return failedResult(err.Error(), "")
 	}
 	dest := filepath.Join(r.WorkDir, p.ApplicationID, p.DeploymentID)
+	defer os.RemoveAll(dest)
 	clone := r.Clone
 	if clone == nil {
 		clone = gitClone
 	}
-	if err := clone(ctx, in.RepoURL, in.Branch, dest); err != nil {
+	cloneCtx, cancelClone := context.WithTimeout(ctx, cloneTimeout)
+	err = clone(cloneCtx, in.RepoURL, in.Branch, dest)
+	cancelClone()
+	if err != nil {
 		return failedResult(err.Error(), "")
 	}
-	defer os.RemoveAll(dest)
+	tooBig, err := cloneTreeTooLarge(dest)
+	if err != nil {
+		return failedResult(err.Error(), "")
+	}
+	if tooBig {
+		return failedResult("取得したファイルが大きすぎるためビルドしませんでした", "")
+	}
 	dockerfilePath, err := dockerfileFile(dest, in.DockerfilePath)
 	if err != nil {
 		return failedResult(err.Error(), "")
 	}
-	buildLog, err := r.Engine.BuildImage(ctx, filepath.Dir(dockerfilePath), filepath.Base(dockerfilePath), image)
+	buildCtx, cancelBuild := context.WithTimeout(ctx, buildTimeout)
+	buildLog, err := r.Engine.BuildImage(buildCtx, filepath.Dir(dockerfilePath), filepath.Base(dockerfilePath), image)
+	cancelBuild()
 	if err != nil {
 		return failedResult("イメージのビルドに失敗しました: "+firstLine(err.Error()), buildLog+"\n"+err.Error())
 	}
-	if err := r.Engine.RemoveContainer(ctx, name); err != nil {
+	if err := r.Engine.RemoveContainer(ctx, name, p.ApplicationID); err != nil {
 		return failedResult("以前のコンテナを削除できませんでした: "+err.Error(), buildLog)
 	}
 	containerID, err := r.Engine.RunContainer(ctx, ContainerSpec{
@@ -89,7 +114,9 @@ func (r *Runner) Deploy(ctx context.Context, p jobspec.Deploy) Result {
 		},
 	})
 	if err != nil {
-		return failedResult("コンテナの起動に失敗しました: "+err.Error(), buildLog)
+		result := failedResult("コンテナの起動に失敗しました: "+err.Error(), buildLog)
+		result.ObservedStatus = "missing"
+		return result
 	}
 	logs, logErr := r.Engine.ContainerLogs(ctx, containerID)
 	if logErr != nil || strings.TrimSpace(logs) == "" {
@@ -109,7 +136,7 @@ func (r *Runner) Stop(ctx context.Context, p jobspec.Stop) Result {
 	if err != nil || p.ContainerName != name {
 		return failedResult("コンテナ名が不正なため停止しませんでした", "")
 	}
-	if err := r.Engine.RemoveContainer(ctx, name); err != nil {
+	if err := r.Engine.RemoveContainer(ctx, name, p.ApplicationID); err != nil {
 		return failedResult("コンテナの停止に失敗しました: "+err.Error(), "")
 	}
 	return Result{Status: "succeeded"}
@@ -133,6 +160,31 @@ func dockerfileFile(root, rel string) (string, error) {
 		return "", errors.New("Dockerfile は通常ファイルである必要があります")
 	}
 	return full, nil
+}
+
+func cloneTreeTooLarge(root string) (bool, error) {
+	var total int64
+	err := filepath.WalkDir(root, func(_ string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() || entry.Type()&os.ModeSymlink != 0 {
+			return nil
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		total += info.Size()
+		if total > maxCloneBytes {
+			return errCloneTooLarge
+		}
+		return nil
+	})
+	if errors.Is(err, errCloneTooLarge) {
+		return true, nil
+	}
+	return false, err
 }
 
 func failedResult(msg, logs string) Result {

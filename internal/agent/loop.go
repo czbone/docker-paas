@@ -85,11 +85,12 @@ func (c *controlClient) Claim(ctx context.Context) (*remoteJob, error) {
 
 func (c *controlClient) Result(ctx context.Context, jobID string, result Result) error {
 	return c.post(ctx, "/api/v1/agent/jobs/"+url.PathEscape(jobID)+"/result", map[string]string{
-		"status":       result.Status,
-		"error":        result.Error,
-		"container_id": result.ContainerID,
-		"image_ref":    result.ImageRef,
-		"logs":         result.Logs,
+		"status":          result.Status,
+		"error":           result.Error,
+		"container_id":    result.ContainerID,
+		"image_ref":       result.ImageRef,
+		"logs":            result.Logs,
+		"observed_status": result.ObservedStatus,
 	}, http.StatusNoContent)
 }
 
@@ -237,7 +238,7 @@ func (a *Agent) heartbeat(ctx context.Context) {
 }
 
 func (a *Agent) execute(ctx context.Context, job *remoteJob) {
-	jobCtx, cancel := context.WithTimeout(ctx, 20*time.Minute)
+	jobCtx, cancel := context.WithTimeout(ctx, jobTimeout)
 	defer cancel()
 	result := Result{Status: "failed", Error: "未対応のジョブです"}
 	switch job.Type {

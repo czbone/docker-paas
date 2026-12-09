@@ -1,0 +1,33 @@
+# エラー処理
+
+- ステータス: 確定
+- 更新日: 2026-12-09
+
+利用者へ返す HTTP と `code` は [HTTP API](api-specification.md) です。ここでは、失敗したあとに何が残るかを定めます。
+
+## 受付で拒否するとき
+
+検証エラー、ポート競合、Agent 未接続、実行方式の不一致、実行中の Job では、新しい Deployment と Job を作りません。既存の Desired State、Observed State、コンテナは変わりません。
+
+## デプロイの実行
+
+| 失敗 | コンテナ | アプリケーションに残すもの |
+|---|---|---|
+| clone、サイズ超過、Dockerfile、ビルド | 削除しない | 状態とコンテナ ID と Image Ref はそのまま。ログ末尾は失敗内容で更新してよい |
+| 所有確認の不一致、削除 API の失敗 | 削除しない | 状態とコンテナ ID と Image Ref はそのまま |
+| 削除の成功後、起動に失敗 | 戻さない | Observed State は `missing`、コンテナ ID は空。Image Ref は最後に起動できた値。Desired State は変えない |
+| 起動後のログ取得の失敗 | 起動したコンテナを残す | デプロイは成功。ログはビルドログでよい |
+
+所有確認と削除、起動の規則は [Standalone ランタイム](../03-specifications/standalone-runtime.md) です。
+
+## 停止の実行
+
+所有確認を満たすコンテナを削除できれば成功です。存在しなくても成功です。成功すると Desired State は `stopped`、Observed State は `missing`、コンテナ ID は空です。削除を拒否または失敗したときは、状態を変えません。
+
+## 観測
+
+未知の Docker 状態は `exited` にせず `unknown` です。対応表は [Standalone ランタイム](../03-specifications/standalone-runtime.md) です。実行中の Job があるアプリケーションは、Heartbeat の「一覧に無い」では `missing` にしません。
+
+## 内部エラー
+
+想定していない失敗は 500 `error` です。詳細はログに残し、応答本文には載せません。

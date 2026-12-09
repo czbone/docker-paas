@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	paasdb "docker-paas/db"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -32,13 +34,28 @@ func Open(ctx context.Context, databaseURL string) (*Store, error) {
 			pool.Close()
 		}
 		last = err
+		if !retryableConnectErr(err) {
+			return nil, fmt.Errorf("database: %w", err)
+		}
 		select {
 		case <-ctx.Done():
+			if last != nil {
+				return nil, fmt.Errorf("database: %w", last)
+			}
 			return nil, ctx.Err()
 		case <-time.After(time.Second):
 		}
 	}
 	return nil, fmt.Errorf("database: %w", last)
+}
+
+func retryableConnectErr(err error) bool {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		// PostgreSQL が起動中のときだけ再試行する。認証失敗や存在しないデータベースは繰り返さない。
+		return pgErr.Code == "57P03"
+	}
+	return !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded)
 }
 
 // Close releases the connection pool.
