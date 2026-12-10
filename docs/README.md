@@ -45,3 +45,12 @@
 | 資料 | 内容 |
 |---|---|
 | [05-quality/local-postgresql.md](05-quality/local-postgresql.md) | ローカル PostgreSQL で Store のテストを実行する手順 |
+
+## 記録
+
+調査と開発状況の記録です。ここより上の確定資料を変更するものではありません。
+
+| 資料 | 内容 |
+|---|---|
+| [reviews/2026-12-10-stage-1-status.md](reviews/2026-12-10-stage-1-status.md) | Stage 1 の受入確認まで完了した時点の開発状況 |
+| [reviews/2026-12-09-current-implementation-review.md](reviews/2026-12-09-current-implementation-review.md) | 受入確認前の実装調査 |
