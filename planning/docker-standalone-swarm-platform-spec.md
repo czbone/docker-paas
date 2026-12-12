@@ -8,7 +8,7 @@
 
 本システムは、Docker Engine を利用した複数の実行環境を一元管理するセルフホスティング向けコンテナ管理プラットフォームである。
 
-Docker Swarm クラスタだけでなく、Swarm を有効化していない単独の Docker Engine も管理対象とする。利用者は管理画面から Docker Environment を登録し、その実行方式に応じてアプリケーションのデプロイ、状態確認、ログ確認、ネットワーク・ボリューム管理などを行う。
+Docker Swarm クラスタだけでなく、Swarm を有効化していない単独の Docker Engine も管理対象とする。利用者は管理画面から Docker Platform Environment を登録し、その実行方式に応じてアプリケーションのデプロイ、状態確認、ログ確認、ネットワーク・ボリューム管理などを行う。
 
 管理対象の実行方式は次の2種類とする。
 
@@ -21,31 +21,31 @@ Docker Swarm クラスタだけでなく、Swarm を有効化していない単�
 
 ### 2.1 基本方針
 
-1. 複数の独立した Docker Environment を一元管理する。
-2. Docker Environment ごとに `standalone` または `swarm` の実行方式を持たせる。
+1. 複数の独立した Docker Platform Environment を一元管理する。
+2. Docker Platform Environment ごとに `standalone` または `swarm` の Runtime Mode を持たせる。
 3. Standalone と Swarm を同一の管理画面・API・データモデルの基本枠組みで扱う。
 4. 実行方式固有の操作は Runtime Adapter に分離する。
 5. Docker Engine API や Docker Socket をインターネットへ直接公開しない。
 6. Docker 操作は原則として対象ホスト上の Go Agent 経由で行う。
 7. Desired State（管理システムが指定した状態）と Observed State（Docker Engine で実際に確認した状態）を分離する。
 8. デプロイや状態変更は非同期 Job として実行し、実行履歴を保存する。
-9. 各 Environment の障害が他の Environment に波及しない構成とする。
+9. 各 Platform Environment の障害が他の Platform Environment に波及しない構成とする。
 10. 初期段階では Docker に集中し、Kubernetes など別のコンテナ基盤への過度な汎用化は行わない。
 
-### 2.2 Docker Environment の定義
+### 2.2 Docker Platform Environment の定義
 
-Docker Environment は、本システムが管理する Docker の実行単位である。
+Docker Platform Environment は、本システムが管理する Docker の実行単位である。
 
-- Standalone の場合: 1台の Docker Engine が1つの Environment となる。
-- Swarm の場合: 1つの Swarm Cluster が1つの Environment となる。
-- 複数の Swarm Cluster は、それぞれ独立した Environment として登録する。
-- 1つの Environment に異なる Swarm Cluster を混在させない。
+- Standalone の場合: 1台の Docker Engine が1つの Platform Environment となる。
+- Swarm の場合: 1つの Swarm Cluster が1つの Platform Environment となる。
+- 複数の Swarm Cluster は、それぞれ独立した Platform Environment として登録する。
+- 1つの Platform Environment に異なる Swarm Cluster を混在させない。
 
-従来の Cluster という管理単位を Standalone にも適用できるよう、上位概念として Docker Environment を採用する。
+従来の Cluster という管理単位を Standalone にも適用できるよう、上位概念として Docker Platform Environment を採用する。
 
 ### 2.3 Runtime Mode
 
-`docker_environments.runtime_mode` に次の値を設定する。
+Docker Platform Environment の Runtime Mode には次の値を設定する。
 
 | 値 | 意味 |
 |---|---|
@@ -61,7 +61,7 @@ Runtime Mode は、Agent が Docker Engine の実状態を検査した結果と�
 | 構成要素 | 技術 | 主な役割 |
 |---|---|---|
 | 管理 UI | Astro SSR / Node.js | 管理画面、画面遷移、利用者向け UI |
-| Control Plane | Go | API、認証認可、Environment 管理、Job 管理、状態同期 |
+| Control Plane | Go | API、認証認可、Platform Environment 管理、Job 管理、状態同期 |
 | Database | PostgreSQL | ユーザー、設定、アプリケーション、デプロイ履歴等の永続化 |
 | Queue / Cache | Redis | 非同期 Job のキュー、必要に応じたキャッシュ |
 | Agent | Go | Docker Engine の検査・操作、イベント・状態の収集 |
@@ -77,7 +77,7 @@ Runtime Mode は、Agent が Docker Engine の実状態を検査した結果と�
 - Agent から Control Plane へのアウトバウンド接続を基本とし、管理側から対象ホストへの着信ポート公開を最小限にする。
 - Agent の識別と通信には mTLS を採用する。
 - Docker Socket は対象ホスト内でのみ利用し、外部ネットワークに公開しない。
-- Build Worker は Docker Environment の実行ノードから分離することを基本とする。
+- Build Worker は Docker Platform Environment の実行ノードから分離することを基本とする。
 
 ### 3.3 Agent の配置
 
@@ -88,7 +88,7 @@ Runtime Mode は、Agent が Docker Engine の実状態を検査した結果と�
 
 ### 3.4 ビルドの分離
 
-ビルド処理は Docker Environment の通常のデプロイ処理から分離する。
+ビルド処理は Docker Platform Environment の通常のデプロイ処理から分離する。
 
 - Build Worker が Git リポジトリ等からソースを取得する。
 - BuildKit でイメージをビルドする。
@@ -151,11 +151,11 @@ internal/
 
 - `standalone`: Docker Engine API と Docker Compose V2 を利用する。
 - `swarm`: Docker Engine API の Swarm 機能を利用する。
-- Agent は Environment の Runtime Mode に応じた Adapter を選択する。
+- Agent は Platform Environment の Runtime Mode に応じた Adapter を選択する。
 
 ### 4.4 Capability
 
-Runtime Adapter は、その Environment で利用可能な機能を Capability として返す。
+Runtime Adapter は、その Platform Environment で利用可能な機能を Capability として返す。
 
 例:
 
@@ -225,7 +225,7 @@ Docker Compose と Swarm Stack は互換ではない。Stack で利用できな�
 
 Swarm の有効・無効は Docker Engine の実際の状態である。管理 UI 上のフラグだけで Swarm を有効化・無効化したことにしてはならない。
 
-初期リリースでは、Swarm の `init`、`join`、`leave` を本システムが自動実行することを必須としない。管理者が Docker 側で Swarm の状態を変更した後、Agent が再検出して Environment の状態を更新する方式を基本とする。
+初期リリースでは、Swarm の `init`、`join`、`leave` を本システムが自動実行することを必須としない。管理者が Docker 側で Swarm の状態を変更した後、Agent が再検出して Platform Environment の状態を更新する方式を基本とする。
 
 ### 6.2 検出と照合
 
@@ -238,7 +238,7 @@ Agent は定期的な同期および接続時に Docker Engine の Swarm 状態�
 
 不一致がある場合、危険なデプロイ操作を停止し、管理者に再確認を求める。
 
-### 6.3 Environment の変更
+### 6.3 Platform Environment の変更
 
 Standalone と Swarm の切り替えは、既存リソースを単純に変換する操作ではない。
 
@@ -246,11 +246,11 @@ Standalone と Swarm の切り替えは、既存リソースを単純に変換�
 - 必要なデータをバックアップする。
 - 新しい Runtime Mode で再デプロイすることを基本とする。
 - Swarm の Service/Stack と Standalone の Container/Compose Project の間で、設定や配置方式に差があることを明示する。
-- 変更処理の前後で Environment の識別情報を検証する。
+- 変更処理の前後で Platform Environment の識別情報を検証する。
 
 ### 6.4 Swarm Cluster の識別
 
-Swarm Environment では Swarm Cluster の識別情報（Swarm ID 等）を保存し、再接続時に照合する。異なる Swarm Cluster を同一 Environment と誤認しないようにする。
+Swarm Platform Environment では Swarm Cluster の識別情報（Swarm ID 等）を保存し、再接続時に照合する。異なる Swarm Cluster を同一 Platform Environment と誤認しないようにする。
 
 ## 7. データモデル
 
@@ -266,38 +266,44 @@ Swarm Environment では Swarm Cluster の識別情報（Swarm ID 等）を保�
 ### 7.2 プロジェクト・環境
 
 - `projects`
-- `environments`
-- `docker_environments`
-- `environment_agents`
-- `docker_hosts`
+- `application_environments`
+- `platform_environments`
+- `platform_environment_agents`
 - `swarm_nodes`
 
-`docker_environments` の主な項目:
+Docker Platform Environment の主な項目:
 
 | 項目 | 内容 |
 |---|---|
 | `id` | Environment ID |
 | `name` | 表示名 |
+| `platform_type` | `docker_standalone` / `docker_swarm` |
 | `runtime_mode` | `standalone` / `swarm` |
 | `status` | 接続・同期・異常状態 |
-| `agent_id` | Agent 識別子 |
+| `agent_id` | 初期実装では代表Agentの識別子。将来の複数Agent対応時も主接続を表す互換項目とする |
 | `engine_version` | Docker Engine バージョン |
 | `swarm_id` | Swarm の場合の識別子 |
 | `last_seen_at` | 最終接続時刻 |
 
-`swarm_nodes` は Swarm Environment のみで使用する。
+`swarm_nodes` は Swarm Platform Environment のみで使用する。
+
+既存の Stage 1 実装にある `docker_environments` は移行時に Docker Platform Environmentへ対応付ける。移行期間中は互換APIや互換ビューを残してもよいが、新しい共通階層では曖昧な `environments` テーブルを正本として利用しない。
 
 ### 7.3 アプリケーション・デプロイ
 
 - `applications`
+- `application_components`
 - `deployment_targets`
-- `services`
-- `stacks`
 - `deployments`
 - `deployment_steps`
 - `jobs`
 
-Application と Docker Environment は直接固定結合せず、`deployment_targets` により配置先を管理する。これにより同一 Application を複数 Environment にデプロイできる。
+Application と Docker Platform Environment は直接固定結合せず、`deployment_targets` により配置先を管理する。これにより同一 Application を複数 Platform Environment にデプロイできる。
+
+論理 Component と Docker 固有リソースを分けて保存する。
+
+- `application_components`: Web、API、Workerなどの論理構成要素
+- `platform_resources`: Container、Compose Project、Swarm Service、Task、Stack、Network、Volume等のプラットフォーム固有参照
 
 ### 7.4 イメージ・設定・ストレージ
 
@@ -308,6 +314,11 @@ Application と Docker Environment は直接固定結合せず、`deployment_tar
 - `configs`
 - `networks`
 - `volumes`
+
+- `shared_services`
+- `shared_service_access`
+
+Shared Service は Application の Componentとしてではなく、独立したライフサイクルを持つ管理対象として扱う。初期実装では Project Shared Service を優先し、Deployment Target経由で Platform Environmentへ配置する。
 
 Secret は暗号化して保存し、通常の API 応答やログに平文を出力しない。
 
@@ -323,15 +334,23 @@ Secret は暗号化して保存し、通常の API 応答やログに平文を�
 
 ```text
 Organization
-  └─ Project
-      └─ Environment
-          └─ Application
-              └─ Service
+  ├─ Projects
+  │   ├─ Application Environments
+  │   │   └─ Applications
+  │   │       └─ Components
+  │   └─ Project Shared Services
+  └─ Platform Environments
+      ├─ Docker Standalone
+      └─ Docker Swarm
+
+Deployment Targets:
+  - Application / Shared Service
+  - Platform Environment
 ```
 
-Docker Environment はインフラストラクチャ上の配置先であり、Project の子要素として固定しない。Application の `deployment_targets` が対象 Environment を参照する。
+Docker Platform Environment はインフラストラクチャ上の配置先であり、Project の子要素として固定しない。Application Environment は Project に所属する論理的なライフサイクル区分であり、Docker Platform Environment と混同しない。Application の `deployment_targets` が対象 Platform Environment を参照する。
 
-これにより、1つの Project 内の Application を複数の Docker Environment に展開したり、複数 Project から共通の Docker Environment を利用したりできる。
+これにより、1つの Project 内の Application を複数の Docker Platform Environment に展開したり、複数 Project から共通の Docker Platform Environment を利用したりできる。
 
 ## 9. デプロイ方式
 
@@ -342,7 +361,7 @@ Docker Environment はインフラストラクチャ上の配置先であり、P
 3. Job を作成し、キューへ登録する。
 4. 必要に応じて Build Worker がイメージをビルドする。
 5. イメージを Registry に Push する。
-6. Agent が対象 Environment の Runtime Adapter を通じてデプロイする。
+6. Agent が対象 Platform Environment の Runtime Adapter を通じてデプロイする。
 7. Agent が実状態を確認する。
 8. Control Plane が Deployment と Job の結果を保存する。
 
@@ -375,10 +394,10 @@ API の例:
 ```text
 /api/v1/organizations
 /api/v1/projects
-/api/v1/environments
-/api/v1/docker-environments
-/api/v1/docker-environments/{id}
-/api/v1/docker-environments/{id}/capabilities
+/api/v1/application-environments
+/api/v1/platform-environments
+/api/v1/platform-environments/{id}
+/api/v1/platform-environments/{id}/capabilities
 /api/v1/applications
 /api/v1/deployment-targets
 /api/v1/deployments
@@ -388,17 +407,19 @@ API の例:
 Swarm 専用操作の例:
 
 ```text
-/api/v1/docker-environments/{id}/nodes
-/api/v1/docker-environments/{id}/services
-/api/v1/docker-environments/{id}/tasks
-/api/v1/docker-environments/{id}/stacks
+/api/v1/platform-environments/{id}/nodes
+/api/v1/platform-environments/{id}/services
+/api/v1/platform-environments/{id}/tasks
+/api/v1/platform-environments/{id}/stacks
 ```
 
-Swarm 専用 API は、対象 Environment の Runtime Mode と Capability が一致する場合のみ実行を許可する。API の認可は UI の表示制御とは独立して必ず実施する。
+Stage 1 で既に公開されている `/api/v1/docker-environments` は移行期間中の互換APIとして残してもよい。互換APIは新しい Platform Environmentを参照し、共通レスポンスとDocker固有のRuntime Modeを混同しない。
+
+Swarm 専用 API は、対象 Platform Environment の Runtime Mode と Capability が一致する場合のみ実行を許可する。API の認可は UI の表示制御とは独立して必ず実施する。
 
 ## 11. Traefik とドメイン管理
 
-Traefik は Docker Environment ごとに配置する方式を基本とする。
+Traefik は Docker Platform Environment ごとに配置する方式を基本とする。
 
 - Standalone: Docker Provider を使用し、Container Label を参照する。
 - Swarm: Swarm Provider を使用し、Service Label を参照する。
@@ -416,7 +437,7 @@ Standalone と Swarm では利用可能な Network Driver やスコープが異�
 
 - Standalone: Bridge 等を基本とする。
 - Swarm: Overlay Network 等を利用できる。
-- 異なる Environment 間の Network を同一ネットワークとして扱わない。
+- 異なる Platform Environment 間の Network を同一ネットワークとして扱わない。
 
 ### 12.2 Volume と永続データ
 
@@ -442,12 +463,12 @@ Stateful なアプリケーションでは、次のいずれかを明示的に�
 
 | ロール | 主な権限 |
 |---|---|
-| `admin` | 全体設定、ユーザー・権限管理、Environment 管理 |
-| `operator` | Environment 運用、デプロイ、障害対応 |
+| `admin` | 全体設定、ユーザー・権限管理、Platform Environment 管理 |
+| `operator` | Platform Environment 運用、デプロイ、障害対応 |
 | `developer` | 許可された Application の設定・デプロイ |
 | `viewer` | 閲覧のみ |
 
-ロールの具体的な権限範囲は Organization、Project、Environment 等のスコープと組み合わせて定義する。
+ロールの具体的な権限範囲は Organization、Project、Application Environment、Platform Environment 等のスコープと組み合わせて定義する。
 
 ### 13.2 セキュリティ要件
 
@@ -487,8 +508,8 @@ Stateful なアプリケーションでは、次のいずれかを明示的に�
 
 ## 15. エラー処理と障害分離
 
-- Environment ごとに Agent 接続状態を管理する。
-- ある Environment の障害で他 Environment の操作を停止させない。
+- Platform Environment ごとに Agent 接続状態を管理する。
+- ある Platform Environment の障害で他 Platform Environment の操作を停止させない。
 - Agent 切断時は Docker 操作を失敗または保留として扱い、成功と誤認しない。
 - Job のタイムアウト、再試行、キャンセルの扱いを定義する。
 - Docker Engine の応答と Control Plane の保存処理の不整合を検出・回復できるようにする。
@@ -502,11 +523,11 @@ Stateful なアプリケーションでは、次のいずれかを明示的に�
 - Go Control Plane API
 - PostgreSQL / Redis
 - 認証・認可
-- Docker Environment 登録
+- Docker Platform Environment 登録
 - Go Agent の登録と通信
 - Runtime Mode の検出・照合
 - Audit Log
-- Environment の接続状態表示
+- Platform Environment の接続状態表示
 
 ### Phase 2: Runtime 基盤
 
@@ -518,10 +539,11 @@ Stateful なアプリケーションでは、次のいずれかを明示的に�
 
 ### Phase 3: Application 管理
 
-- Organization / Project / Environment
+- Organization / Project / Application Environment
+- Platform Environment と Deployment Target
 - Application と Deployment Target
 - Registry 管理
-- Environment Variables / Secrets / Configs
+- Application Environment / Environment Variables / Secrets / Configs
 - Network / Volume 管理
 - Runtime Mode 別の設定検証
 - Application Template の基本機能
@@ -564,12 +586,12 @@ Stateful なアプリケーションでは、次のいずれかを明示的に�
 
 初期リリースでは、次を優先する。
 
-1. Standalone と Swarm の両方を Docker Environment として登録できる。
+1. Standalone と Swarm の両方を Docker Platform Environment として登録できる。
 2. Agent が Docker Engine の実際の Runtime Mode を検出できる。
 3. 登録情報と実際の Runtime Mode の不一致を検出できる。
 4. Standalone で Container と Compose Project を管理できる。
 5. Swarm で Node、Service、Task、Stack を確認・管理できる。
-6. Application を Deployment Target 経由で Environment に配置できる。
+6. Application を Deployment Target 経由で Platform Environment に配置できる。
 7. デプロイを非同期 Job として実行・追跡できる。
 8. Secret、権限、監査ログの基本機能を備える。
 9. Standalone に Swarm 専用機能を誤って適用しない。
@@ -667,7 +689,7 @@ Git リポジトリの更新を契機に、自動でビルド・デプロイを�
 - バックアップ対象、保存先、実行頻度、保持世代を設定できるようにする。
 - バックアップの成功・失敗、実行時刻、対象、保存先を記録する。
 - Volume のファイルコピーだけではデータベース等の整合性を保証できないため、アプリケーション停止、スナップショット、DB のオンラインバックアップ等、対象に応じた整合性確保方式を選択する。
-- Restore は対象 Environment、Volume、アプリケーションへの影響を事前に表示し、明示的な確認を要求する。
+- Restore は対象 Platform Environment、Volume、アプリケーションへの影響を事前に表示し、明示的な確認を要求する。
 - 復元前の状態を保全できる場合は、復元前バックアップを取得する。
 - Standalone のホストローカル Volume は、ホスト障害時にバックアップから別ホストへ復元する手順を用意する。
 - Swarm でもローカル Volume は Node に依存するため、別 Node で復元・再配置する場合の手順を明示する。
@@ -680,7 +702,7 @@ Git リポジトリの更新を契機に、自動でビルド・デプロイを�
 - Runtime Mode や Docker の内部構造を常に意識しなくても基本操作できる UI を提供する。
 - Runtime 固有の設定が必要な場合は、利用可能な機能と制約を画面上で説明する。
 - Application ごとにデプロイ履歴、ログ、Health Check、ドメイン、環境変数、リソース設定を集約して表示する。
-- インフラ管理者向けの Docker Environment 管理画面と、アプリケーション利用者向けの Application 管理画面を整理する。
+- インフラ管理者向けの Docker Platform Environment 管理画面と、アプリケーション利用者向けの Application 管理画面を整理する。
 
 ## 19. 未確定事項・詳細設計で決定する項目
 
@@ -705,15 +727,17 @@ Git リポジトリの更新を契機に、自動でビルド・デプロイを�
 
 | 用語 | 説明 |
 |---|---|
-| Control Plane | Environment やデプロイを統括する管理側システム |
+| Control Plane | Platform Environment、Application Environment、デプロイを統括する管理側システム |
 | Agent | Docker Engine の状態確認・操作を行う対象ホスト側プログラム |
-| Docker Environment | Standalone Engine または Swarm Cluster の管理単位 |
-| Runtime Mode | Environment の実行方式。Standalone または Swarm |
+| Platform Environment | Docker Engine、Swarm Cluster、将来のKubernetes Clusterなどの実行基盤 |
+| Docker Platform Environment | Standalone Engine または Swarm Cluster の管理単位 |
+| Application Environment | Project内のDevelopment、Staging、Production等の論理環境 |
+| Runtime Mode | Docker Platform Environment の実行方式。Standalone または Swarm |
 | Runtime Adapter | 実行方式ごとの Docker 操作差を吸収する実装 |
-| Capability | Environment で利用できる機能の一覧 |
+| Capability | Platform Environment で利用できる機能の一覧 |
 | Desired State | 管理システムが指定した目標状態 |
 | Observed State | Docker Engine から取得した実際の状態 |
-| Deployment Target | Application のデプロイ先 Environment |
+| Deployment Target | ApplicationまたはShared ServiceとPlatform Environmentを結ぶ配置関係 |
 | Job | 非同期で実行される操作単位 |
 | Build Worker | アプリケーションイメージのビルドを担当する実行プロセス |
 

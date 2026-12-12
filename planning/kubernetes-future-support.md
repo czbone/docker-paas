@@ -25,7 +25,7 @@ Docker StandaloneとDocker Swarmは、管理対象や操作方法が異なるた
 ```text
 Docker PaaS Control Plane
   |
-  +-- Environment Manager
+  +-- Platform Environment Manager
   |
   +-- Platform Adapter
         |
@@ -35,16 +35,16 @@ Docker PaaS Control Plane
         |
         +-- Kubernetes Adapter
   |
-  +-- Managed Environments
+  +-- Managed Platform Environments
         |
-        +-- Docker Standalone Environment
-        +-- Docker Swarm Environment A
-        +-- Docker Swarm Environment B
-        +-- Kubernetes Cluster A
-        +-- Kubernetes Cluster B
+        +-- Docker Standalone Platform Environment
+        +-- Docker Swarm Platform Environment A
+        +-- Docker Swarm Platform Environment B
+        +-- Kubernetes Platform Environment A
+        +-- Kubernetes Platform Environment B
 ```
 
-各Docker Engineまたは独立したクラスタを、それぞれ独立したEnvironmentとして扱う考え方を基本とする。Kubernetesについても、1つのKubernetes Clusterを1つのEnvironmentとして登録する。
+各Docker Engineまたは独立したクラスタを、それぞれ独立したPlatform Environmentとして扱う考え方を基本とする。Kubernetesについても、1つのKubernetes Clusterを1つのPlatform Environmentとして登録する。
 
 ## 4. KubernetesとDockerの主な違い
 
@@ -69,7 +69,7 @@ KubernetesではDocker Engineを直接操作するのではなく、Kubernetes A
 ```text
 Control Plane
   |
-  +-- Environment Manager
+  +-- Platform Environment Manager
   |
   +-- Platform Adapter
         |
@@ -82,9 +82,9 @@ Adapterは、共通インターフェースを提供しつつ、プラットフ�
 
 共通化できない機能は、プラットフォーム固有の機能として公開する。
 
-### 5.2 Environmentの拡張
+### 5.2 Platform Environmentの拡張
 
-Environmentは、特定のDocker実行方式に依存しない管理単位として設計することを検討する。
+Platform Environmentは、特定のDocker実行方式に依存しない管理単位として設計する。
 
 将来のPlatform Type候補：
 
@@ -92,12 +92,12 @@ Environmentは、特定のDocker実行方式に依存しない管理単位とし
 - `docker_swarm`
 - `kubernetes`
 
-EnvironmentのPlatform Typeと接続方式は分離する。例えば、Kubernetesへの接続は当初Kubernetes APIへの直接接続を基本とし、将来的に専用Agent方式を追加できるようにする。
+Platform EnvironmentのPlatform Typeと接続方式は分離する。例えば、Kubernetesへの接続は当初Kubernetes APIへの直接接続を基本とし、将来的に専用Agent方式を追加できるようにする。`Application Environment`はPlatform Environmentとは別の、Project内のライフサイクル区分である。
 
 概念的なデータモデル案：
 
 ```text
-Environment
+Platform Environment
   ├── id
   ├── name
   ├── platform_type
@@ -113,7 +113,7 @@ Environment
 
 各Adapterは、利用可能な機能をCapabilityとしてControl Planeに返す方式を継続する。
 
-UIとAPIはCapabilityを参照し、対象Environmentで利用できる機能だけを表示・実行する。
+UIとAPIはCapabilityを参照し、対象Platform Environmentで利用できる機能だけを表示・実行する。
 
 Capabilityは単純なプラットフォーム名の判定に置き換えず、機能単位で表現する。例えば、Scaling、Rolling Update、Persistent Storage、Ingressなどを個別に扱うことを検討する。
 
@@ -124,7 +124,7 @@ Capabilityは単純なプラットフォーム名の判定に置き換えず、�
 | 機能 | 共通化の見込み | 留意点 |
 |---|---|---|
 | Organization / Project / Application | 高い | 共通の管理概念として設計可能 |
-| Environment管理 | 高い | Platform Typeと接続方式を分離 |
+| Platform Environment管理 | 高い | Platform Typeと接続方式を分離 |
 | Git連携・Webhook | 高い | ソース取得とイベント処理を共通化可能 |
 | イメージビルド | 高い | OCIイメージを共通成果物とする |
 | Registry | 高い | 複数環境から利用できる構成を検討 |
@@ -178,7 +178,7 @@ Application、Git連携、ビルド、Registry、環境変数、Secret、デプ�
 
 Kubernetes対応では、ManifestやHelm Chartなどをどのように扱うかを別途検討する。Docker向けのCompose定義をそのままKubernetesに適用できるとはみなさない。
 
-ビルド成果物はOCIイメージを共通形式とする方向が望ましい。ビルド処理とデプロイ処理を分離し、各EnvironmentがRegistryからイメージを取得する構成を検討する。
+ビルド成果物はOCIイメージを共通形式とする方向が望ましい。ビルド処理とデプロイ処理を分離し、各Platform EnvironmentがRegistryからイメージを取得する構成を検討する。
 
 ## 9. セキュリティ上の検討事項
 
@@ -202,7 +202,7 @@ Kubernetes対応は、Docker Standalone / Swarmの初期機能が安定した後
 
 ### Phase K1：接続と情報取得
 
-- 既存Kubernetes ClusterのEnvironment登録
+- 既存Kubernetes ClusterのPlatform Environment登録
 - 接続認証と疎通確認
 - ClusterおよびNode情報の取得
 - Namespace一覧の取得
@@ -242,7 +242,7 @@ Kubernetes対応は、Docker Standalone / Swarmの初期機能が安定した後
 
 1. Kubernetes APIへの直接接続と専用Agent方式の最終選択
 2. kubeconfigとServiceAccountの対応範囲
-3. NamespaceをEnvironment内の管理単位としてどう扱うか
+3. NamespaceをPlatform Environment内の管理単位としてどう扱うか
 4. Manifest、Helm Chart、その他のデプロイ方式の優先順位
 5. Kubernetes固有機能を共通Applicationモデルにどこまで反映するか
 6. Ingress ControllerやLoad Balancerとの連携方式
@@ -257,7 +257,7 @@ Kubernetes対応を理由に、初期リリースの開発範囲を拡大しな�
 
 現段階では、次の設計上の配慮に留める。
 
-- EnvironmentをDocker固有の概念に過度に依存させない。
+- Platform EnvironmentをDocker固有の概念に過度に依存させない。
 - Platform Typeと接続方式を分離できる構造を検討する。
 - Docker固有の型やAPIを上位のApplication管理ロジックへ直接漏らさない。
 - AdapterとCapabilityによってプラットフォーム差異を表現する。
@@ -273,6 +273,6 @@ Kubernetes対応を理由に、初期リリースの開発範囲を拡大しな�
 
 将来的にはKubernetesを追加し、複数のコンテナ実行基盤を統合管理するPaaSへ発展させる可能性がある。
 
-そのために、Environment、Platform Adapter、Capability、Application、Build、Registryなどの上位概念は拡張可能な設計を検討する。ただし、各プラットフォームの違いを無理に共通化せず、Kubernetes対応はDocker版の安定後に独立したフェーズとして進める。
+そのために、Platform Environment、Application Environment、Platform Adapter、Capability、Application、Build、Registryなどの上位概念は拡張可能な設計を検討する。ただし、各プラットフォームの違いを無理に共通化せず、Kubernetes対応はDocker版の安定後に独立したフェーズとして進める。
 
 本資料は将来検討用であり、確定仕様ではない。採用する方針は、具体的なKubernetes対応を開始する前に、調査・設計・レビューを経て確定仕様へ反映する。

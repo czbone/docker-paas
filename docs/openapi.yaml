@@ -47,7 +47,7 @@ paths:
           description: ログインが必要
   /api/v1/docker-environments:
     get:
-      summary: Docker Environment の一覧
+      summary: Docker Platform Environment の一覧（Stage 1互換エンドポイント）
       responses:
         "200":
           description: Stage 1 ではローカル Docker だけ

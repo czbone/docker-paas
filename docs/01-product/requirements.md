@@ -20,9 +20,9 @@
 - メールアドレスとパスワードでログインし、セッションを保持する。
 - ログアウトでセッションを破棄する。
 
-## Environment
+## Docker Platform Environment
 
-- インストール先の Docker を、名前 `local`、実行方式 `standalone` の唯一の Environment として登録する。
+- インストール先の Docker を、名前 `local`、実行方式 `standalone` の唯一の Docker Platform Environment として登録する。
 - Agent の接続が新しく、検出した実行方式が登録と一致するときだけ、デプロイと停止を受け付ける。
 
 ## アプリケーション

@@ -8,8 +8,8 @@
    - Jobの排他制御
    - エラー処理とテスト
    まずは現在の機能を安定させます。
-2. Stage 2：Docker Environmentの管理基盤
-   - Environmentの登録・削除
+2. Stage 2：Docker Platform Environmentの管理基盤
+   - Docker Platform Environmentの登録・削除
    - Agentの登録と認証
    - Agentの接続状態管理
    - Docker Engineの情報取得

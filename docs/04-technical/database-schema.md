@@ -17,6 +17,8 @@
 | `deployments` | デプロイの要求と結果。状態は `queued`、`running`、`succeeded`、`failed` |
 | `jobs` | Agent が取得する処理。種類は `deploy` または `stop`。状態は Deployment と同じ 4 つ。`payload` と `result` は JSON |
 
+Stage 1 の `docker_environments` は共通管理モデル上の Docker Platform Environment に相当する互換名です。この範囲では Organization、Project、Application Environment、Deployment Target は実装しません。将来の共通階層へ移行する場合も、既存の単一Docker Environmentとローカルインストールを前提としたデータの対応関係を移行設計で明示します。
+
 Desired State は `running` または `stopped` です。Observed State にデータベース制約はありません。仕様上の値は `running`、`exited`、`missing`、`unknown` です。未観測の初期値は `unknown` です。
 
 ## 索引と削除

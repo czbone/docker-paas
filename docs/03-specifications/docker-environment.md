@@ -3,6 +3,8 @@
 - ステータス: 確定
 - 更新日: 2026-12-09
 
+この文書の `Docker Environment` は、共通管理モデル上の `Docker Platform Environment` をStage 1の互換用語として表します。`Application Environment`、`Organization`、`Project`はこの確定範囲には含めません。
+
 関連: [実行方式](../02-architecture/runtime-architecture.md)、[Agent 通信](../04-technical/agent-protocol.md)
 
 ## 範囲

@@ -16,7 +16,7 @@ JSON の本文は 1 MiB までです。未知のフィールドは拒否し、40
 | ログイン | `POST /api/v1/login` | JSON は 200 と利用者。フォームは 303 で `/apps` |
 | ログアウト | `POST /api/v1/logout` | JSON は 204。フォームは 303 で `/login` |
 | 自分 | `GET /api/v1/me` | 200 と利用者 |
-| Environment 一覧 | `GET /api/v1/docker-environments` | 200 と配列 |
+| Docker Platform Environment 一覧（Stage 1互換名） | `GET /api/v1/docker-environments` | 200 と配列 |
 | アプリ一覧 | `GET /api/v1/applications` | 200。ログ本文は空 |
 | 作成 | `POST /api/v1/applications` | JSON は 201 と `DeployResponse`。フォームは詳細へ 303 |
 | 詳細 | `GET /api/v1/applications/{id}` | 200。アプリ、直近の Deployment、直近 20 件の Job |
