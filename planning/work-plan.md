@@ -1,41 +1,179 @@
 # 開発計画
 
-1. Stage 1：現状の完成度を高める
-   - インストール処理の検証
-   - ログイン・セッション管理
-   - Agentとの通信
-   - Dockerfileビルドとコンテナ起動
-   - Jobの排他制御
-   - エラー処理とテスト
-   まずは現在の機能を安定させます。
-2. Stage 2：Docker Platform Environmentの管理基盤
-   - Docker Platform Environmentの登録・削除
-   - Agentの登録と認証
-   - Agentの接続状態管理
-   - Docker Engineの情報取得
-   - Runtime Modeの検出
-   - Standalone / Swarmの識別
-   ここが、このシステムの最も重要な基盤になります。
-3. Stage 3：Runtime Adapter
-   - Standalone Adapter
-   - Swarm Adapter
-   - Capability管理
-   - Container / Service / Taskの情報取得
-   - Runtime Modeに応じたAPI制御
-   StandaloneとSwarmの違いを吸収する部分です。
-4. Stage 4：PaaSとしてのアプリケーション管理
-   - ApplicationとDeployment Target
-   - Git連携
-   - Build Worker / BuildKit
-   - Registry
-   - 環境変数・Secret
-   - デプロイ履歴とRollback
-   - Health Check
-5. Stage 5：運用機能
-   - Traefikによるドメイン管理
-   - HTTPS
-   - ログ・メトリクス
-   - Volume・Network管理
-   - Backup / Restore
-   - リソース制限
-   - テンプレート
+## 基準
+
+- 実装対象は、[確定資料](../docs/README.md)に記載された「単一 Linux サーバー、Standalone Docker Engine、公開 GitHub リポジトリからの単一コンテナ起動」です。
+- [Docker Standalone / Swarm 統合管理プラットフォーム仕様書](docker-standalone-swarm-platform-spec.md)、[Platform Management Model](platform-management-model.md)、[Kubernetes future support](kubernetes-future-support.md)は設計案または将来検討資料です。確定仕様への実装ではなく、別途確定手順を経てから採用します。
+- 次の作業は完了済みです。[開発状況](../docs/reviews/2026-12-10-stage-1-status.md)
+  - 単一 Linux サーバーへの導入
+  - 初期管理者のログインとセッション
+  - 単一 Docker Engine の登録
+  - 公開 GitHub リポジトリからのコンテナ作成、再デプロイ、停止、ログ参照
+  - Docker Compose の再作成およびサーバー再起動後のデータ確認
+  - 基本的な自動テスト
+
+## 完了ゲート
+
+各フェーズは、次のゲートをすべて満たして完了とします。
+
+1. 関連する確定仕様と実装の差分がない。
+2. 最小の自動テストを追加または更新する。
+3. `go test ./...` が成功する。
+4. 手順がある機能は、記載された受入手順またはブラウザーテストで確認する。
+5. データベース移行がある場合は、初回導入、再実行、既存データを保持した更新を確認する。
+6. 設計案から確定仕様へ変更が必要な場合は、先に `docs/` を更新する。
+
+---
+
+## Phase 0：確定範囲の品質安定化
+
+目的は、現在の確定仕様に対する実装差分と未検証箇所を解消することです。
+
+### 作業
+
+- インストーラの再実行、秘密情報の保持、Docker/Composeの検出をテストする。
+- 初期管理者のログイン、ログアウト、セッション期限切れをテストする。
+- Application の入力検証、ホストポートの予約、ポート競合をテストする。
+- `queued` / `running` の排他、重複取得、実行中 Job の拒否をテストする。
+- 30 分超過時の Job と Deployment の失敗記録をテストする。
+- ビルド前の失敗、ビルド成功後の起動失敗、所有確認失敗をテストする。
+- `unknown`、`mode_mismatch`、`connected`、未接続の Environment 状態遷移をテストする。
+- 作業ディレクトリ、clone、Dockerfile、ビルドコンテキスト、ログの上限をテストする。
+- 管理画面の作成、再デプロイ、停止、ログ参照をブラウザーテストで確認する。
+
+### 完了条件
+
+- 確定仕様に記載された正常系と主要な異常系を自動テストで再現できる。
+- [Jobシステム](../docs/04-technical/job-system.md)の排他とタイムアウトをPostgreSQLで検証できる。
+- 単一サーバーへの導入と再実行が安定している。
+- Secure Cookie、インターネット公開時のTLS、Agent通信の保護は、このフェーズでは実装せず、未対応として明示する。
+
+---
+
+## Phase 1：管理基盤の拡張準備
+
+目的は、将来の複数 Environment に備えつつ、現行の単一Environment互換性を壊さないことです。
+
+### 作業
+
+- 既存の`docker_environments`を、Docker Platform Environmentの互換実装として整理する。
+- Environmentの識別子、名前、登録方式、Runtime Mode、接続状態の責務を明確にする。
+- Agentの登録情報と共有トークンの保存・照合を、複数Agentへ拡張しやすい形で分離する。
+- `Hello`、`Heartbeat`、Job取得、Job結果報告の境界をテストする。
+- 複数Environmentの互換APIと移行仕様を、確定仕様として先に作成する。
+- 移行時のデータ対応、互換期間、削除可能なAPIを決定する。
+
+### 完了条件
+
+- 現行の`local` Environmentを壊さずに再実行できる。
+- Agentごとの資格情報を表現できるデータモデル案が確定している。
+- 複数Environmentへ進む前に、マイグレーション手順とロールバック方針を確定している。
+
+---
+
+## Phase 2：Runtime Adapter基盤
+
+目的は、Dockerの実装差をControl Planeの共通処理から分離することです。
+
+### 作業
+
+- Runtime Adapterの共通操作と、Standalone固有操作をインターフェース化する。
+- Standalone AdapterでContainerの一覧、詳細、起動、削除、ログ、Docker情報取得を実装する。
+- Agentが検出したRuntime Modeと登録情報を照合する。
+- 不一致、未接続、`unknown`の操作拒否をAPIとUIに反映する。
+- Capabilityを機能単位で表現し、実行可否をUIとAPIで共通判定する。
+- Swarm検出時はRuntime AdapterからSwarm操作を呼ばず、拒否する。
+
+### 完了条件
+
+- Standaloneの操作をAdapter経由で実行できる。
+- 登録Runtime Modeと検出Runtime Modeの不一致を誤った操作へ変換しない。
+- Standalone以外の検出結果に対して、デプロイと停止を拒否できる。
+
+---
+
+## Phase 3：複数Environmentと運用状態
+
+目的は、独立したDocker環境を安全に登録・監視できるようにすることです。
+
+### 作業
+
+- 複数Docker Platform Environmentの登録、削除、参照を確定仕様に基づいて実装する。
+- Agentごとの接続状態、最終接続時刻、Runtime ModeをEnvironment単位で管理する。
+- Docker EngineのSwarm状態を検出し、StandaloneかSwarmか`unknown`かを記録する。
+- Swarm環境は初期フェーズでService、Stack、Node、Taskの閲覧のみを実装するか、対象外として明示する。
+- あるEnvironmentの障害が他のEnvironmentの操作へ波及しないことを確認する。
+- 同一アプリケーションとEnvironmentの排他、Job履歴、状態同期を分離する。
+
+### 完了条件
+
+- 複数Environmentを登録し、それぞれ独立した接続状態を確認できる。
+- 2件目以降のEnvironmentが、確定仕様外の暗黙的な操作を実行しない。
+- Environment間の障害分離と、Agent資格情報の分離を確認できる。
+
+---
+
+## Phase 4：PaaSアプリケーション管理
+
+目的は、現在のApplication定義を複数Environmentへ安全に配置できる構造へ拡張することです。
+
+### 作業
+
+- Deployment Targetを、Platform Environmentへの論理的な配置先として確定仕様へ追加する。
+- ApplicationとEnvironment、Deployment Targetの関係をデータモデルへ追加する。
+- ビルドをAgentから分離する必要性を検証し、Build Worker/BuildKitは別フェーズとして設計する。
+- Container Registryは、確定仕様の承認後に追加する。
+- 環境変数、Secret、構成ファイルは、現行のWebからの平文保持範囲を超える場合は先にセキュリティ仕様を確定する。
+- デプロイ履歴、Rollback、停止、Health Checkを定義する。
+- SwarmのServiceやTaskへ展開する場合は、StandaloneのContainerと差異を明示する。
+
+### 完了条件
+
+- Applicationを選択したDeployment Targetへ配置できる。
+- Registryを使わない場合のビルド成果物と、Registryを使う場合のイメージ参照を分離できる。
+- Secret、ロールバック、Health Checkの仕様を確定し、承認された範囲だけ実装する。
+
+---
+
+## Phase 5：運用機能
+
+目的は、デプロイ済みアプリケーションを継続運用できる機能を段階的に追加することです。
+
+優先順は次のとおりです。
+
+1. ヘルスチェックとログ
+2. リソース制限
+3. NetworkとVolumeの管理
+4. ドメインとHTTPS
+5. メトリクスと障害通知
+6. BackupとRestore
+7. Applicationテンプレート
+
+### 作業
+
+- Traefikを導入する前に、StandaloneのDocker ProviderとSwarmのProvider設定の差を確定する。
+- HTTPS、Secure Cookie、公開Agent通信の保護を、運用要件と合わせて設計する。
+- Backup/Restoreの対象、Volumeのホスト依存、復元時の影響、確認手順を仕様化する。
+- リソース制限をStandaloneとSwarmで意味が異なる設定として明示する。
+- テンプレートの入力、実行可能コマンド、Secret露出リスクを検証する。
+
+### 完了条件
+
+- 各機能について、対象Runtime、失敗時の状態、セキュリティ要件が確定している。
+- ロールバック、復元、テンプレート実行は、事前確認と監査可能な操作記録を持つ。
+- 確定仕様外の機能を暗黙的に有効化しない。
+
+## Phase 6：将来拡張
+
+次の項目は、この計画の必須フェーズに含めません。
+
+- Swarmのinit/join/leave自動化
+- 完全な高可用性
+- 複雑な分散ストレージ
+- Organization / Project / Application Environment
+- Kubernetes対応
+- 外部API、CLI
+- Agentの冗長化、Control Planeの冗長化
+- Git Webhook、テンプレート、Backup/Restoreの自動化
+
+これらは、関連する確定仕様を更新し、移行・認証・セキュリティ・データモデルを承認した後に個別のフェーズへ分解します。
