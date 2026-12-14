@@ -1,7 +1,7 @@
 # 設定
 
 - ステータス: 確定
-- 更新日: 2026-12-09
+- 更新日: 2026-12-14
 
 導入時のファイル配置は [導入構成](../02-architecture/deployment-architecture.md) です。
 
@@ -10,7 +10,7 @@
 | 変数 | 必須 | 意味 |
 |---|---|---|
 | `DATABASE_URL` | はい | PostgreSQL の接続文字列 |
-| `AGENT_TOKEN` | はい | Agent API の Bearer token。空は認証を通さない |
+| `AGENT_TOKEN` | はい | Agent API の Bearer token。空は認証を通さない。データベースには保存しない |
 | `ADMIN_EMAIL` | いいえ | 初期管理者のメール。空または未設定の既定は `admin@localhost` |
 | `ADMIN_INITIAL_PASSWORD` | 利用者がゼロのとき | 初期パスワード。利用者がいれば未使用 |
 | `HTTP_ADDR` | いいえ | 待受アドレス。Compose では `:8080` |
@@ -22,7 +22,7 @@ Compose の PostgreSQL は、ユーザー `dockerpaas`、データベース `doc
 | 変数 | 意味 |
 |---|---|
 | `CONTROL_PLANE_URL` | Control Plane のベース URL。Compose では `http://control-plane:8080` |
-| `AGENT_TOKEN` | Control Plane と同じトークン |
+| `AGENT_TOKEN` | Control Plane と同じ共有トークン。データベースには保存しない |
 | `DOCKER_SOCKET` | 未設定時は `/var/run/docker.sock` |
 | `WORK_DIR` | clone の親ディレクトリ。Compose では `/var/lib/docker-paas/builds` |
 

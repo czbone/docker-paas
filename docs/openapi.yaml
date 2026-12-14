@@ -310,6 +310,7 @@ components:
         status:
           type: string
           enum: [connected, mode_mismatch, unknown]
+          description: Hello または Heartbeat の時点の検出結果。30 秒を過ぎても保存値は変わらない
         detected_mode:
           type: string
         engine_version:
@@ -324,6 +325,7 @@ components:
           nullable: true
         fresh:
           type: boolean
+          description: 行があり last_seen_at から 30 秒以内なら真。偽は未接続であり、保存する status ではない
     ApplicationCreate:
       type: object
       required: [name, repo_url, host_port, container_port]

@@ -1,13 +1,13 @@
 # セキュリティ
 
 - ステータス: 確定
-- 更新日: 2026-12-09
+- 更新日: 2026-12-14
 
 この確定範囲の管理画面は HTTP です。セッション Cookie `docker_paas_session` は HttpOnly かつ SameSite=Lax で、Secure 属性は付けません。有効期限は 7 日です。データベースにはトークンの SHA-256 だけを保存します。パスワードは bcrypt で保存します。
 
 初期管理者は一人です。追加の利用者、ロール、監査ログはありません。ログインに失敗しても、存在するメールアドレスかどうかは区別しません。
 
-Agent はインストール時に生成した共有トークンを Bearer token として送ります。Control Plane はそのトークンを比較して Agent API を許可します。通信は Compose 内部の HTTP です。mTLS はこの範囲では行いません。
+Agent はインストール時に生成した共有トークンを Bearer token として送ります。資格情報はこの `AGENT_TOKEN` だけで、データベースには保存しません。Control Plane はそのトークンを比較して Agent API を許可します。通信は Compose 内部の HTTP です。mTLS はこの範囲では行いません。Agent ごとの資格情報、発行、失効は、この範囲では追加しません。
 
 Docker Socket は Agent だけが使います。信頼できない Dockerfile のビルドは、その Docker ホスト上の高い権限の処理です。管理画面にその注意を表示します。この範囲ではビルドを別ホストへ分離しません。
 

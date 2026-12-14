@@ -1,7 +1,7 @@
 # Agent 通信
 
 - ステータス: 確定
-- 更新日: 2026-12-09
+- 更新日: 2026-12-14
 
 Agent は Control Plane へアウトバウンドで接続します。ベース URL は `CONTROL_PLANE_URL`、認証は `AGENT_TOKEN` の Bearer token です。Control Plane への HTTP クライアントの待ち時間は 60 秒です。
 
@@ -23,4 +23,8 @@ Agent は 1 件を実行し、`POST /api/v1/agent/jobs/{id}/result` で結果を
 
 ## 再接続
 
-Hello は既存の `local` Environment を更新します。実行方式の登録値は変えません。Agent の行が無いときは、同じ Environment に `local` という Agent を作ります。
+Hello は既存の `local` Environment を更新します。Environment の `id` は初回 Hello で採番し、以降は変えません。名前は `local`、登録する実行方式は `standalone` のままです。Hello は実行方式の登録値を変えません。
+
+Agent の `id` は Environment とは別に採番し、名前は `local` です。その行が無いときだけ作ります。Hello の本文に Agent の識別子は無く、共有トークンは Agent の行を選び分けません。
+
+`swarm_id` は報告値として保存します。この範囲では、再接続時に以前の `swarm_id` と一致するかを確認しません。

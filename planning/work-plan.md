@@ -52,22 +52,19 @@
 
 ## Phase 1：管理基盤の拡張準備
 
-目的は、将来の複数 Environment に備えつつ、現行の単一Environment互換性を壊さないことです。
+目的は、将来の複数 Environment に備えつつ、現行の単一 Environment を壊さないことです。このフェーズで確定するのは現行の契約です。表の改名、`/api/v1/platform-environments`、Agent ごとの資格情報、アプリケーションや Job と Environment の関連は追加しません。それらは、実装するフェーズの直前に確定仕様へ書きます。
 
 ### 作業
 
-- 既存の`docker_environments`を、Docker Platform Environmentの互換実装として整理する。
-- Environmentの識別子、名前、登録方式、Runtime Mode、接続状態の責務を明確にする。
-- Agentの登録情報と共有トークンの保存・照合を、複数Agentへ拡張しやすい形で分離する。
-- `Hello`、`Heartbeat`、Job取得、Job結果報告の境界をテストする。
-- 複数Environmentの互換APIと移行仕様を、確定仕様として先に作成する。
-- 移行時のデータ対応、互換期間、削除可能なAPIを決定する。
+- 接続状態、識別子、共有トークン、スキーマの維持、Environment API の維持を確定資料に書く。対応は [Docker Environment](../docs/03-specifications/docker-environment.md)、[実行方式](../docs/02-architecture/runtime-architecture.md)、[Agent 通信](../docs/04-technical/agent-protocol.md)、[セキュリティ](../docs/02-architecture/security-architecture.md)、[設定](../docs/04-technical/configuration.md)、[データベース](../docs/04-technical/database-schema.md)、[HTTP API](../docs/04-technical/api-specification.md)、[openapi.yaml](../docs/openapi.yaml) です。
+- Hello、Heartbeat、Job 取得、Job 結果報告が、その確定仕様と差がないことをテストする。
 
 ### 完了条件
 
-- 現行の`local` Environmentを壊さずに再実行できる。
-- Agentごとの資格情報を表現できるデータモデル案が確定している。
-- 複数Environmentへ進む前に、マイグレーション手順とロールバック方針を確定している。
+- 現行の `local` Environment を壊さずに再実行できる。
+- `docker_environments` と `agents` を正本のまま維持し、`GET /api/v1/docker-environments` を削除予定にしない、と確定仕様に書いてある。
+- Agent ごとの資格情報は、複数 Agent を実装するフェーズの確定仕様まで追加しない、と確定仕様に書いてある。
+- このフェーズに破壊的なマイグレーションは無く、ロールバックはスキーマを変えないことで成立する、と確定仕様に書いてある。
 
 ---
 

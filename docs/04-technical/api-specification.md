@@ -1,7 +1,7 @@
 # HTTP API
 
 - ステータス: 確定
-- 更新日: 2026-12-09
+- 更新日: 2026-12-14
 
 ブラウザは管理 UI の `/api/v1` を呼びます。管理 UI が Control Plane へ中継します。リクエストと応答のスキーマは [openapi.yaml](../openapi.yaml) です。
 
@@ -25,6 +25,8 @@ JSON の本文は 1 MiB までです。未知のフィールドは拒否し、40
 | ログ | `GET /api/v1/applications/{id}/logs` | 200 |
 | Deployment | `GET /api/v1/deployments/{id}` | 200 |
 
+`GET /api/v1/docker-environments` が、この範囲の Environment API です。このパスは維持し、削除予定にはしません。`/api/v1/platform-environments` は追加しません。
+
 作成とログインは JSON と `application/x-www-form-urlencoded` を受けます。
 
 ## Agent
@@ -45,8 +47,8 @@ JSON の本文は 1 MiB までです。未知のフィールドは拒否し、40
 | code | HTTP | 意味 |
 |---|---|---|
 | `credentials` | 401 | メールアドレスまたはパスワードが違う |
-| `agent_offline` | 409 | Agent が接続されていない |
-| `mode_mismatch` | 409 | 実行方式が一致しない |
+| `agent_offline` | 409 | Environment の行が無い、または `fresh` でない |
+| `mode_mismatch` | 409 | `fresh` だが `status` が `connected` でない、または登録した実行方式が `standalone` でない |
 | `port_in_use` | 409 | ホストポートが使用されている |
 | `job_active` | 409 | 実行中の処理が終わるまで待つ |
 | `not_found` | 404 | 見つからない |
