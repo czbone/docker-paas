@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -129,6 +131,23 @@ func TestInfoReturnsWhenContextEnds(t *testing.T) {
 	case <-started:
 	default:
 		t.Fatal("request did not reach the server")
+	}
+}
+
+func TestBuildImageRejectsOversizedContext(t *testing.T) {
+	previous := maxBuildContext
+	maxBuildContext = 32
+	t.Cleanup(func() { maxBuildContext = previous })
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte("FROM scratch\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "payload"), []byte(strings.Repeat("a", 64)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := (&Docker{}).BuildImage(context.Background(), dir, "Dockerfile", "app:test")
+	if err == nil || !strings.Contains(err.Error(), "ビルドコンテキストが大きすぎます") {
+		t.Fatalf("error %v", err)
 	}
 }
 

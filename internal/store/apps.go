@@ -165,9 +165,6 @@ func (s *Store) StopApplication(ctx context.Context, appID string) (Job, error) 
 	if err := rejectActiveJob(ctx, tx, appID); err != nil {
 		return Job{}, err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE applications SET desired_state='stopped', updated_at=now() WHERE id=$1`, appID); err != nil {
-		return Job{}, err
-	}
 	name, err := id.ContainerName(appID)
 	if err != nil {
 		return Job{}, err

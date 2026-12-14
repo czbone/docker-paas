@@ -5,7 +5,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"docker-paas/internal/id"
 	"docker-paas/internal/jobspec"
@@ -20,6 +22,7 @@ type fakeEngine struct {
 	runErr     error
 	removedApp string
 	id         string
+	logs       string
 }
 
 func (f *fakeEngine) BuildImage(_ context.Context, contextDir, dockerfile, _ string) (string, error) {
@@ -51,6 +54,9 @@ func (f *fakeEngine) RunContainer(context.Context, ContainerSpec) (string, error
 
 func (f *fakeEngine) ContainerLogs(context.Context, string) (string, error) {
 	f.calls = append(f.calls, "logs")
+	if f.logs != "" {
+		return f.logs, nil
+	}
 	return "hello\n", nil
 }
 
@@ -164,6 +170,72 @@ func TestDeployContextIsDockerfileDirectory(t *testing.T) {
 	}
 }
 
+func TestDeployRemovesWorkDir(t *testing.T) {
+	for _, buildErr := range []error{nil, errors.New("build failed")} {
+		work := t.TempDir()
+		job := sampleDeploy(t)
+		runner := &Runner{Engine: &fakeEngine{buildErr: buildErr}, WorkDir: work, Clone: writeDockerfile}
+		result := runner.Deploy(context.Background(), job)
+		if buildErr == nil && result.Status != "succeeded" {
+			t.Fatalf("%+v", result)
+		}
+		if buildErr != nil && result.Status != "failed" {
+			t.Fatalf("%+v", result)
+		}
+		if _, err := os.Stat(filepath.Join(work, job.ApplicationID, job.DeploymentID)); !os.IsNotExist(err) {
+			t.Fatalf("workdir remains: %v", err)
+		}
+	}
+}
+
+func TestDeployRejectsSymlinkDockerfile(t *testing.T) {
+	probe := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink("target", probe); err != nil {
+		t.Skip("symlink is not available")
+	}
+	engine := &fakeEngine{}
+	runner := &Runner{Engine: engine, WorkDir: t.TempDir(), Clone: writeSymlinkDockerfile}
+	result := runner.Deploy(context.Background(), sampleDeploy(t))
+	if result.Status != "failed" || len(engine.calls) != 0 {
+		t.Fatalf("%+v calls %v", result, engine.calls)
+	}
+	if !strings.Contains(result.Error, "通常ファイル") {
+		t.Fatalf("error %q", result.Error)
+	}
+}
+
+func TestDeployCloneDeadline(t *testing.T) {
+	runner := &Runner{Engine: &fakeEngine{}, WorkDir: t.TempDir(), Clone: func(ctx context.Context, _, _, dest string) error {
+		deadline, ok := ctx.Deadline()
+		if !ok {
+			t.Fatal("clone context has no deadline")
+		}
+		remaining := time.Until(deadline)
+		if remaining < 4*time.Minute+50*time.Second || remaining > 5*time.Minute+time.Second {
+			t.Fatalf("remaining %s", remaining)
+		}
+		return writeDockerfile(ctx, "", "", dest)
+	}}
+	result := runner.Deploy(context.Background(), sampleDeploy(t))
+	if result.Status != "succeeded" {
+		t.Fatalf("%+v", result)
+	}
+}
+
+func TestDeployKeepsLogTail(t *testing.T) {
+	body := strings.Repeat("あ", 16001)
+	engine := &fakeEngine{logs: body}
+	runner := &Runner{Engine: engine, WorkDir: t.TempDir(), Clone: writeDockerfile}
+	result := runner.Deploy(context.Background(), sampleDeploy(t))
+	if result.Status != "succeeded" {
+		t.Fatalf("%+v", result)
+	}
+	want := string([]rune(body)[1:])
+	if result.Logs != want {
+		t.Fatalf("log runes %d", len([]rune(result.Logs)))
+	}
+}
+
 func TestDeployRunsAfterBuild(t *testing.T) {
 	engine := &fakeEngine{}
 	runner := &Runner{Engine: engine, WorkDir: t.TempDir(), Clone: writeDockerfile}
@@ -202,6 +274,16 @@ func writeDockerfile(_ context.Context, _, _, dest string) error {
 		return err
 	}
 	return os.WriteFile(filepath.Join(dest, "Dockerfile"), []byte("FROM scratch\n"), 0o644)
+}
+
+func writeSymlinkDockerfile(_ context.Context, _, _, dest string) error {
+	if err := os.MkdirAll(dest, 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(dest, "real"), []byte("FROM scratch\n"), 0o644); err != nil {
+		return err
+	}
+	return os.Symlink("real", filepath.Join(dest, "Dockerfile"))
 }
 
 func writeNestedDockerfile(_ context.Context, _, _, dest string) error {

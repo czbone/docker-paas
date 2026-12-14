@@ -7,17 +7,6 @@ DEFAULT_REPO="https://github.com/czbone/docker-paas.git"
 DEFAULT_REF="main"
 DATA_DIR="/data/docker-paas"
 
-if [[ "$(uname -s)" != "Linux" ]]; then
-  echo "docker-paas のインストーラは Linux サーバーで実行してください。" >&2
-  exit 1
-fi
-if [[ "$(id -u)" -ne 0 ]]; then
-  echo "root で実行してください。例: sudo bash deploy/install.sh" >&2
-  exit 1
-fi
-
-umask 077
-
 random_hex() {
   if command -v openssl >/dev/null 2>&1; then
     openssl rand -hex 16
@@ -32,9 +21,11 @@ docker_ready() {
 }
 
 read_os() {
-  if [[ -f /etc/os-release ]]; then
-    # shellcheck disable=SC1091
-    . /etc/os-release
+  # テストは DOCKER_PAAS_OS_RELEASE で /etc/os-release の代わりを渡す。
+  local release="${DOCKER_PAAS_OS_RELEASE:-/etc/os-release}"
+  if [[ -f "$release" ]]; then
+    # shellcheck disable=SC1090
+    . "$release"
   fi
 }
 
@@ -43,7 +34,7 @@ install_docker() {
   if [[ "${ID:-}" != "ubuntu" && "${ID:-}" != "debian" ]]; then
     echo "Docker が見つかりません。Debian または Ubuntu 以外では自動導入しません。" >&2
     echo "Docker Engine と Docker Compose プラグインを導入してから、再度実行してください。" >&2
-    exit 1
+    return 1
   fi
   export DEBIAN_FRONTEND=noninteractive
   apt-get update
@@ -78,7 +69,7 @@ resolve_source() {
   if [[ -n "${DOCKER_PAAS_SRC:-}" ]]; then
     if [[ ! -f "${DOCKER_PAAS_SRC}/deploy/compose.yaml" ]]; then
       echo "DOCKER_PAAS_SRC に deploy/compose.yaml がありません。" >&2
-      exit 1
+      return 1
     fi
     SRC=$(cd "${DOCKER_PAAS_SRC}" && pwd)
     return
@@ -94,7 +85,7 @@ resolve_source() {
   fi
   if ! command -v git >/dev/null 2>&1; then
     echo "リポジトリの取得には git が必要です。" >&2
-    exit 1
+    return 1
   fi
   local repo="${DOCKER_PAAS_REPO:-$DEFAULT_REPO}"
   local ref="${DOCKER_PAAS_REF:-$DEFAULT_REF}"
@@ -109,116 +100,144 @@ resolve_source() {
   fi
 }
 
-ensure_tools
-
-if command -v docker >/dev/null 2>&1; then
-  if ! docker info >/dev/null 2>&1; then
-    systemctl enable --now docker >/dev/null 2>&1 || service docker start >/dev/null 2>&1 || true
-  fi
-  if ! docker info >/dev/null 2>&1; then
-    echo "Docker は見つかりましたが、デーモンが応答しません。起動してから再度実行してください。" >&2
-    exit 1
-  fi
-  if ! docker compose version >/dev/null 2>&1; then
-    read_os
-    if [[ "${ID:-}" == "ubuntu" || "${ID:-}" == "debian" ]]; then
-      export DEBIAN_FRONTEND=noninteractive
-      apt-get update
-      apt-get install -y docker-compose-plugin
-    else
-      echo "Docker Compose プラグインがありません。導入してから再度実行してください。" >&2
-      exit 1
+ensure_docker() {
+  if command -v docker >/dev/null 2>&1; then
+    if ! docker info >/dev/null 2>&1; then
+      systemctl enable --now docker >/dev/null 2>&1 || service docker start >/dev/null 2>&1 || true
     fi
-  fi
-  echo "既存の Docker を使用します。"
-else
-  echo "Docker を導入します。"
-  install_docker
-fi
-
-if ! docker_ready; then
-  echo "Docker を利用できません。" >&2
-  exit 1
-fi
-
-mkdir -p "${DATA_DIR}/secrets"
-chmod 700 "${DATA_DIR}" "${DATA_DIR}/secrets"
-if [[ -L "${DATA_DIR}/secrets" ]]; then
-  echo "secrets ディレクトリがシンボリックリンクです。" >&2
-  exit 1
-fi
-
-admin_created=0
-if [[ ! -s "${DATA_DIR}/secrets/admin_password" ]]; then
-  admin_created=1
-fi
-for name in postgres_password agent_token admin_password; do
-  file="${DATA_DIR}/secrets/${name}"
-  if [[ -L "$file" ]]; then
-    echo "秘密情報ファイルがシンボリックリンクです: ${file}" >&2
-    exit 1
-  fi
-  if [[ ! -s "$file" ]]; then
-    random_hex > "$file"
-  fi
-  chmod 600 "$file"
-done
-
-admin_email="${ADMIN_EMAIL:-admin@localhost}"
-cat > "${DATA_DIR}/.env" <<EOF
-POSTGRES_PASSWORD=$(tr -d '\n' < "${DATA_DIR}/secrets/postgres_password")
-AGENT_TOKEN=$(tr -d '\n' < "${DATA_DIR}/secrets/agent_token")
-ADMIN_EMAIL=${admin_email}
-ADMIN_INITIAL_PASSWORD=$(tr -d '\n' < "${DATA_DIR}/secrets/admin_password")
-EOF
-chmod 600 "${DATA_DIR}/.env"
-
-# 秘密情報を書いたあと、ソースとイメージは通常の権限で作る。
-# umask 077 のままだと package.json が 0600 でイメージに入り、管理画面が起動しない。
-umask 022
-
-resolve_source
-
-if [[ ! -f "${SRC}/deploy/compose.yaml" ]]; then
-  echo "compose.yaml が見つかりません: ${SRC}" >&2
-  exit 1
-fi
-
-docker compose --env-file "${DATA_DIR}/.env" -f "${SRC}/deploy/compose.yaml" up -d --build
-
-ready=0
-if command -v curl >/dev/null 2>&1; then
-  i=0
-  while [[ "$i" -lt 60 ]]; do
-    i=$((i + 1))
-    # 起動直後は接続が切れる。再試行中の curl の表示は出さない。
-    if curl -fs -o /dev/null "http://127.0.0.1:8000/login" 2>/dev/null; then
-      ready=1
-      break
+    if ! docker info >/dev/null 2>&1; then
+      echo "Docker は見つかりましたが、デーモンが応答しません。起動してから再度実行してください。" >&2
+      return 1
     fi
-    sleep 2
+    if ! docker compose version >/dev/null 2>&1; then
+      read_os
+      if [[ "${ID:-}" == "ubuntu" || "${ID:-}" == "debian" ]]; then
+        export DEBIAN_FRONTEND=noninteractive
+        apt-get update
+        apt-get install -y docker-compose-plugin
+      else
+        echo "Docker Compose プラグインがありません。導入してから再度実行してください。" >&2
+        return 1
+      fi
+    fi
+    echo "既存の Docker を使用します。"
+  else
+    echo "Docker を導入します。"
+    install_docker
+  fi
+
+  if ! docker_ready; then
+    echo "Docker を利用できません。" >&2
+    return 1
+  fi
+}
+
+prepare_secrets() {
+  local data_dir="$1"
+  mkdir -p "${data_dir}/secrets"
+  chmod 700 "${data_dir}" "${data_dir}/secrets"
+  if [[ -L "${data_dir}/secrets" ]]; then
+    echo "secrets ディレクトリがシンボリックリンクです。" >&2
+    return 1
+  fi
+
+  admin_created=0
+  if [[ ! -s "${data_dir}/secrets/admin_password" ]]; then
+    admin_created=1
+  fi
+  local name file
+  for name in postgres_password agent_token admin_password; do
+    file="${data_dir}/secrets/${name}"
+    if [[ -L "$file" ]]; then
+      echo "秘密情報ファイルがシンボリックリンクです: ${file}" >&2
+      return 1
+    fi
+    if [[ ! -s "$file" ]]; then
+      random_hex > "$file"
+    fi
+    chmod 600 "$file"
   done
-else
-  ready=1
-fi
 
-if [[ "$ready" -ne 1 ]]; then
-  echo "管理画面の応答を確認できませんでした。" >&2
-  docker compose --env-file "${DATA_DIR}/.env" -f "${SRC}/deploy/compose.yaml" logs --tail 80 >&2 || true
-  exit 1
-fi
+  local admin_email="${ADMIN_EMAIL:-admin@localhost}"
+  cat > "${data_dir}/.env" <<EOF
+POSTGRES_PASSWORD=$(tr -d '\n' < "${data_dir}/secrets/postgres_password")
+AGENT_TOKEN=$(tr -d '\n' < "${data_dir}/secrets/agent_token")
+ADMIN_EMAIL=${admin_email}
+ADMIN_INITIAL_PASSWORD=$(tr -d '\n' < "${data_dir}/secrets/admin_password")
+EOF
+  chmod 600 "${data_dir}/.env"
+}
 
-ip=$(hostname -I 2>/dev/null | awk '{print $1}')
-if [[ -z "${ip}" ]]; then
-  ip="127.0.0.1"
-fi
+main() {
+  if [[ "$(uname -s)" != "Linux" ]]; then
+    echo "docker-paas のインストーラは Linux サーバーで実行してください。" >&2
+    exit 1
+  fi
+  if [[ "$(id -u)" -ne 0 ]]; then
+    echo "root で実行してください。例: sudo bash deploy/install.sh" >&2
+    exit 1
+  fi
 
-echo
-echo "docker-paas を起動しました。"
-echo "管理画面: http://${ip}:8000"
-echo "管理者メール: ${admin_email}"
-if [[ "$admin_created" -eq 1 ]]; then
-  echo "初期パスワード: $(tr -d '\n' < "${DATA_DIR}/secrets/admin_password")"
-else
-  echo "初期パスワードは変更していません。保存先: ${DATA_DIR}/secrets/admin_password"
+  umask 077
+  ensure_tools
+  ensure_docker
+
+  prepare_secrets "${DATA_DIR}"
+  local created="${admin_created}"
+  local admin_email="${ADMIN_EMAIL:-admin@localhost}"
+
+  # 秘密情報を書いたあと、ソースとイメージは通常の権限で作る。
+  # umask 077 のままだと package.json が 0600 でイメージに入り、管理画面が起動しない。
+  umask 022
+
+  resolve_source
+
+  if [[ ! -f "${SRC}/deploy/compose.yaml" ]]; then
+    echo "compose.yaml が見つかりません: ${SRC}" >&2
+    exit 1
+  fi
+
+  docker compose --env-file "${DATA_DIR}/.env" -f "${SRC}/deploy/compose.yaml" up -d --build
+
+  local ready=0
+  if command -v curl >/dev/null 2>&1; then
+    local i=0
+    while [[ "$i" -lt 60 ]]; do
+      i=$((i + 1))
+      # 起動直後は接続が切れる。再試行中の curl の表示は出さない。
+      if curl -fs -o /dev/null "http://127.0.0.1:8000/login" 2>/dev/null; then
+        ready=1
+        break
+      fi
+      sleep 2
+    done
+  else
+    ready=1
+  fi
+
+  if [[ "$ready" -ne 1 ]]; then
+    echo "管理画面の応答を確認できませんでした。" >&2
+    docker compose --env-file "${DATA_DIR}/.env" -f "${SRC}/deploy/compose.yaml" logs --tail 80 >&2 || true
+    exit 1
+  fi
+
+  local ip
+  ip=$(hostname -I 2>/dev/null | awk '{print $1}')
+  if [[ -z "${ip}" ]]; then
+    ip="127.0.0.1"
+  fi
+
+  echo
+  echo "docker-paas を起動しました。"
+  echo "管理画面: http://${ip}:8000"
+  echo "管理者メール: ${admin_email}"
+  if [[ "$created" -eq 1 ]]; then
+    echo "初期パスワード: $(tr -d '\n' < "${DATA_DIR}/secrets/admin_password")"
+  else
+    echo "初期パスワードは変更していません。保存先: ${DATA_DIR}/secrets/admin_password"
+  fi
+}
+
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  main
 fi

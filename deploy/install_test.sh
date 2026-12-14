@@ -1,0 +1,171 @@
+#!/usr/bin/env bash
+# インストーラの秘密情報と Docker 判定を、root や導入処理なしで確認する。
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck disable=SC1091
+source "${root}/deploy/install.sh"
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+fail() {
+  echo "FAIL: $*" >&2
+  exit 1
+}
+
+assert_fail() {
+  local pattern=$1
+  shift
+  set +e
+  local output
+  output=$("$@" 2>&1)
+  local status=$?
+  set -e
+  if [[ "$status" -eq 0 ]]; then
+    fail "$* succeeded: ${output}"
+  fi
+  if [[ "$output" != *"$pattern"* ]]; then
+    fail "$* output ${output}"
+  fi
+}
+
+file_mode() {
+  stat -c '%a' "$1" 2>/dev/null || stat -f '%OLp' "$1"
+}
+
+ADMIN_EMAIL=admin@localhost
+export ADMIN_EMAIL
+
+prepare_secrets "${tmp}/data"
+if [[ "$admin_created" -ne 1 ]]; then
+  fail "admin_created ${admin_created}"
+fi
+read_secret() {
+  tr -d '\r\n' < "$1"
+}
+
+postgres=$(read_secret "${tmp}/data/secrets/postgres_password")
+agent=$(read_secret "${tmp}/data/secrets/agent_token")
+admin=$(read_secret "${tmp}/data/secrets/admin_password")
+[[ -n "$postgres" && -n "$agent" && -n "$admin" ]] || fail "empty secret"
+if [[ "$(uname -s)" == "Linux" ]]; then
+  [[ "$(file_mode "${tmp}/data")" == "700" ]] || fail "data mode"
+  [[ "$(file_mode "${tmp}/data/secrets")" == "700" ]] || fail "secrets mode"
+  [[ "$(file_mode "${tmp}/data/secrets/postgres_password")" == "600" ]] || fail "secret mode"
+  [[ "$(file_mode "${tmp}/data/.env")" == "600" ]] || fail "env mode"
+fi
+grep -q "POSTGRES_PASSWORD=${postgres}" "${tmp}/data/.env" || fail ".env password"
+
+prepare_secrets "${tmp}/data"
+if [[ "$admin_created" -ne 0 ]]; then
+  fail "recreated admin"
+fi
+[[ "$(read_secret "${tmp}/data/secrets/postgres_password")" == "$postgres" ]] || fail "postgres overwritten"
+[[ "$(read_secret "${tmp}/data/secrets/agent_token")" == "$agent" ]] || fail "token overwritten"
+[[ "$(read_secret "${tmp}/data/secrets/admin_password")" == "$admin" ]] || fail "admin overwritten"
+
+: > "${tmp}/data/secrets/agent_token"
+prepare_secrets "${tmp}/data"
+[[ -s "${tmp}/data/secrets/agent_token" ]] || fail "empty token kept"
+[[ "$(read_secret "${tmp}/data/secrets/postgres_password")" == "$postgres" ]] || fail "postgres changed with token"
+[[ "$(read_secret "${tmp}/data/secrets/agent_token")" != "$agent" ]] || fail "empty token reused"
+
+link_or_skip() {
+  local target=$1
+  local link=$2
+  local kind=$3
+  MSYS=winsymlinks:nativestrict ln -s "$target" "$link" 2>/dev/null || true
+  if [[ -e "$link" && ! -L "$link" ]]; then
+    if [[ -d "$link" ]]; then
+      rm -rf "$link"
+    else
+      rm -f "$link"
+    fi
+  fi
+  if [[ -L "$link" ]]; then
+    return 0
+  fi
+  if command -v cmd.exe >/dev/null 2>&1; then
+    local win_link win_target
+    win_link=$(cygpath -w "$link")
+    win_target=$(cygpath -w "$target")
+    if [[ "$kind" == "dir" ]]; then
+      cmd.exe //c mklink /D "$win_link" "$win_target" >/dev/null 2>&1 || true
+    else
+      cmd.exe //c mklink "$win_link" "$win_target" >/dev/null 2>&1 || true
+    fi
+  fi
+  [[ -L "$link" ]]
+}
+
+mkdir -p "${tmp}/link-file/secrets"
+printf '%s\n' "$postgres" > "${tmp}/link-file/secrets/postgres_password"
+if link_or_skip "${tmp}/link-file/secrets/postgres_password" "${tmp}/link-file/secrets/agent_token" file; then
+  assert_fail "シンボリックリンク" prepare_secrets "${tmp}/link-file"
+else
+  echo "skip file symlink check"
+fi
+
+mkdir -p "${tmp}/secret-target"
+mkdir -p "${tmp}/link-dir"
+if link_or_skip "${tmp}/secret-target" "${tmp}/link-dir/secrets" dir; then
+  assert_fail "シンボリックリンク" prepare_secrets "${tmp}/link-dir"
+else
+  echo "skip directory symlink check"
+fi
+
+docker_info_status=0
+docker_compose_status=0
+docker() {
+  case "${1:-}" in
+    info) return "$docker_info_status" ;;
+    compose) return "$docker_compose_status" ;;
+    *) return 1 ;;
+  esac
+}
+systemctl() { return 1; }
+service() { return 1; }
+apt-get() {
+  echo "apt-get $*" >> "${tmp}/apt.log"
+  return 0
+}
+
+os_release=${tmp}/os-release
+export DOCKER_PAAS_OS_RELEASE="$os_release"
+printf 'ID=alpine\n' > "$os_release"
+
+output=$(ensure_docker)
+[[ "$output" == "既存の Docker を使用します。" ]] || fail "existing docker: ${output}"
+[[ ! -f "${tmp}/apt.log" ]] || fail "apt ran for existing docker"
+
+docker_info_status=1
+assert_fail "デーモンが応答しません" ensure_docker
+
+docker_info_status=0
+docker_compose_status=1
+assert_fail "Docker Compose プラグインがありません" ensure_docker
+
+unset -f docker
+saved_path=$PATH
+export PATH="${tmp}"
+assert_fail "Debian または Ubuntu 以外では自動導入しません" ensure_docker
+[[ ! -f "${tmp}/apt.log" ]] || fail "apt ran without debian"
+export PATH="$saved_path"
+docker() {
+  case "${1:-}" in
+    info) return "$docker_info_status" ;;
+    compose) return "$docker_compose_status" ;;
+    *) return 1 ;;
+  esac
+}
+
+printf 'ID=debian\n' > "$os_release"
+rm -f "${tmp}/apt.log"
+docker_info_status=0
+docker_compose_status=1
+assert_fail "Docker を利用できません" ensure_docker
+[[ -f "${tmp}/apt.log" ]] || fail "compose plugin was not requested"
+grep -q "docker-compose-plugin" "${tmp}/apt.log" || fail "apt log $(cat "${tmp}/apt.log")"
+
+echo "install tests passed"

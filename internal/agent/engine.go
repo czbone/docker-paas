@@ -19,7 +19,9 @@ import (
 
 const apiTimeout = 30 * time.Second
 
-const maxBuildContext = 256 << 20
+// maxBuildContext is the largest build context. Tests may lower it.
+var maxBuildContext = 256 << 20
+
 const maxBuildLog = 64 << 10
 
 // EngineInfo is the Docker state the control plane compares with the registered runtime mode.

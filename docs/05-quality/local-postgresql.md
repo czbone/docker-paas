@@ -1,13 +1,13 @@
 # ローカル PostgreSQL でのテスト
 
 - ステータス: 確定
-- 更新日: 2026-12-09
+- 更新日: 2026-12-14
 
-Go の自動テストのうち、PostgreSQL が必要なのは `TestFinishJobObservedState` だけです。それ以外の `go test ./...` はデータベースなしで実行できます。変数が無いときは、このテストをスキップして成功扱いにします。
+`internal/store` の統合テストは PostgreSQL を使います。それ以外の `go test ./...` はデータベースなしで実行できます。変数が無いときは、統合テストをスキップして成功扱いにします。
 
 ## データベース
 
-このプロジェクト専用の空のデータベースを使います。既存のアプリケーションのデータベースは使いません。テストは未適用のマイグレーションを適用し、確認用の行を追加したあと削除します。
+このプロジェクト専用の空のデータベースを使います。既存のアプリケーションのデータベースは使いません。テストは未適用のマイグレーションを適用します。一部のテストは、開始時にこのデータベースの `applications` と `users` を削除します。確認用の行はテストの終わりに削除します。
 
 ```sql
 CREATE DATABASE docker_paas_test;
@@ -27,10 +27,10 @@ PowerShell では次です。
 
 ```powershell
 $env:DOCKER_PAAS_TEST_DATABASE = "postgres://ユーザー:パスワード@127.0.0.1:5432/docker_paas_test?sslmode=disable"
-go test ./internal/store -count=1 -v -run TestFinishJobObservedState
+go test ./internal/store -count=1 -v
 ```
 
-成功すると `--- PASS: TestFinishJobObservedState` と表示されます。`--- SKIP` のときは変数が空です。データベースが無い、認証に失敗した、というサーバーのエラーは、再試行せずに表示します。
+成功すると、各テストが `--- PASS` と表示されます。`--- SKIP` のときは変数が空です。データベースが無い、認証に失敗した、というサーバーのエラーは、再試行せずに表示します。
 
 パッケージ全体は次です。
 
@@ -41,6 +41,8 @@ go test ./...
 ## このテストが確認すること
 
 ビルド失敗の結果では、Observed State、コンテナ ID、Image Ref を維持します。コンテナ削除後の起動失敗では、Observed State を `missing`、コンテナ ID を空にし、Image Ref と Desired State は維持します。
+
+ほかに、初期管理者とセッション、ホストポートの予約、Job の排他と取得、30 分超過の失敗記録、停止の成功時だけ Desired State を変えること、Environment の `connected` / `unknown` / `mode_mismatch` / 未接続、ログとエラーの末尾、マイグレーションの再実行を確認します。
 
 ## この手順に含まれないもの
 

@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"docker-paas/internal/store"
 )
@@ -166,6 +167,69 @@ func TestCreateApplicationFormKeepsInput(t *testing.T) {
 	if badRec.Code != http.StatusSeeOther || !strings.Contains(badLoc, "error=invalid_repo") || !strings.Contains(badLoc, "dockerfile_path=examples%2Fhello%2FDockerfile") {
 		t.Fatalf("status %d location %q", badRec.Code, badLoc)
 	}
+}
+
+func TestLoginCookieAttributes(t *testing.T) {
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/login", strings.NewReader("email=admin@localhost&password=secret"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	New(loginBackend{}, "agent-secret").Routes().ServeHTTP(rec, req)
+	res := rec.Result()
+	defer res.Body.Close()
+	cookies := res.Cookies()
+	if len(cookies) != 1 {
+		t.Fatalf("cookies %d", len(cookies))
+	}
+	cookie := cookies[0]
+	if cookie.Name != sessionCookie || cookie.Value == "" || cookie.Path != "/" || !cookie.HttpOnly || cookie.Secure {
+		t.Fatalf("%+v", cookie)
+	}
+	if cookie.SameSite != http.SameSiteLaxMode {
+		t.Fatalf("samesite %v", cookie.SameSite)
+	}
+	if cookie.MaxAge != int((7 * 24 * time.Hour).Seconds()) {
+		t.Fatalf("max-age %d", cookie.MaxAge)
+	}
+}
+
+func TestLogout(t *testing.T) {
+	backend := &logoutBackend{}
+	srv := New(backend, "agent-secret").Routes()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/logout", strings.NewReader(""))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: "raw-token"})
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/login" {
+		t.Fatalf("status %d location %q", rec.Code, rec.Header().Get("Location"))
+	}
+	if backend.deleted != "raw-token" {
+		t.Fatalf("deleted %q", backend.deleted)
+	}
+	res := rec.Result()
+	defer res.Body.Close()
+	cleared := res.Cookies()
+	if len(cleared) != 1 || cleared[0].Name != sessionCookie || cleared[0].MaxAge >= 0 || cleared[0].Value != "" {
+		t.Fatalf("%+v", cleared)
+	}
+
+	jsonReq := httptest.NewRequest(http.MethodPost, "/api/v1/logout", nil)
+	jsonReq.AddCookie(&http.Cookie{Name: sessionCookie, Value: "other-token"})
+	jsonRec := httptest.NewRecorder()
+	srv.ServeHTTP(jsonRec, jsonReq)
+	if jsonRec.Code != http.StatusNoContent || backend.deleted != "other-token" {
+		t.Fatalf("status %d deleted %q", jsonRec.Code, backend.deleted)
+	}
+}
+
+type logoutBackend struct {
+	stubBackend
+	deleted string
+}
+
+func (b *logoutBackend) DeleteSession(_ context.Context, raw string) error {
+	b.deleted = raw
+	return nil
 }
 
 func TestMeRequiresLogin(t *testing.T) {

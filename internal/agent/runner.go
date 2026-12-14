@@ -21,7 +21,7 @@ const (
 )
 
 // maxCloneBytes is the largest tree Deploy will build. Tests may lower it.
-var maxCloneBytes int64 = maxBuildContext
+var maxCloneBytes int64 = int64(maxBuildContext)
 
 var errCloneTooLarge = errors.New("clone too large")
 
