@@ -238,6 +238,7 @@ main() {
   fi
 }
 
-if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+# curl | bash では標準入力から読まれ、BASH_SOURCE が未設定になる。
+if [[ -z "${BASH_SOURCE+x}" || -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "$0" ]]; then
   main
 fi

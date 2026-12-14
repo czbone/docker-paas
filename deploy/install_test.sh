@@ -168,4 +168,15 @@ assert_fail "Docker を利用できません" ensure_docker
 [[ -f "${tmp}/apt.log" ]] || fail "compose plugin was not requested"
 grep -q "docker-compose-plugin" "${tmp}/apt.log" || fail "apt log $(cat "${tmp}/apt.log")"
 
+# root で Linux の標準入力実行は導入が始まる。それ以外では、未設定の BASH_SOURCE で止まらないことを確認する。
+if [[ "$(id -u)" -ne 0 || "$(uname -s)" != "Linux" ]]; then
+  set +e
+  stdin_output=$(bash < "${root}/deploy/install.sh" 2>&1)
+  stdin_status=$?
+  set -e
+  if [[ "$stdin_status" -eq 0 || "$stdin_output" == *"unbound variable"* ]]; then
+    fail "stdin install: ${stdin_status} ${stdin_output}"
+  fi
+fi
+
 echo "install tests passed"
