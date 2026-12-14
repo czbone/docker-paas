@@ -268,3 +268,206 @@ func TestAgentAuth(t *testing.T) {
 		t.Fatalf("status %d body %s", rec.Code, body)
 	}
 }
+
+func TestAgentProtocol(t *testing.T) {
+	backend := &recordingAgent{}
+	srv := New(backend, "shared-token").Routes()
+	for _, path := range []string{
+		"/api/v1/agent/hello",
+		"/api/v1/agent/heartbeat",
+		"/api/v1/agent/jobs",
+		"/api/v1/agent/jobs/job-1/result",
+	} {
+		method := http.MethodPost
+		if path == "/api/v1/agent/jobs" {
+			method = http.MethodGet
+		}
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(method, path, strings.NewReader(`{}`))
+		req.Header.Set("Content-Type", "application/json")
+		srv.ServeHTTP(rec, req)
+		assertCode(t, rec, http.StatusUnauthorized, "unauthorized")
+	}
+
+	empty := New(backend, "").Routes()
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/agent/hello", strings.NewReader(`{"swarm_state":"inactive"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer shared-token")
+	empty.ServeHTTP(rec, req)
+	assertCode(t, rec, http.StatusUnauthorized, "unauthorized")
+
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/agent/hello", strings.NewReader(`{"engine_version":"27","swarm_state":"inactive","agent_id":"nope"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer shared-token")
+	srv.ServeHTTP(rec, req)
+	assertCode(t, rec, http.StatusBadRequest, "invalid")
+
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/agent/hello", strings.NewReader(`{"engine_version":" 27.0.0 ","swarm_state":"inactive","swarm_id":"swarm-1"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer shared-token")
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("hello %d %s", rec.Code, rec.Body.String())
+	}
+	var env store.Environment
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+		t.Fatal(err)
+	}
+	if env.Name != "local" || env.RuntimeMode != "standalone" || env.Status != "connected" {
+		t.Fatalf("%+v", env)
+	}
+	if backend.hello.EngineVersion != " 27.0.0 " || backend.hello.SwarmState != "inactive" || backend.hello.SwarmID != "swarm-1" || backend.hello.Containers != nil {
+		t.Fatalf("%+v", backend.hello)
+	}
+
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/agent/heartbeat", strings.NewReader(`{"engine_version":"27.0.0","swarm_state":"inactive","swarm_id":"swarm-1"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer shared-token")
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent || backend.beat.Containers != nil {
+		t.Fatalf("status %d containers %#v", rec.Code, backend.beat.Containers)
+	}
+
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/agent/heartbeat", strings.NewReader(`{"swarm_state":"inactive","containers":[]}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer shared-token")
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent || backend.beat.Containers == nil || len(*backend.beat.Containers) != 0 {
+		t.Fatalf("status %d containers %#v", rec.Code, backend.beat.Containers)
+	}
+
+	backend.claimErr = store.ErrNoJob
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/agent/jobs", nil)
+	req.Header.Set("Authorization", "Bearer shared-token")
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent || rec.Body.Len() != 0 {
+		t.Fatalf("claim empty %d %q", rec.Code, rec.Body.String())
+	}
+
+	backend.claimErr = nil
+	backend.job = store.Job{ID: "job-1", Type: "deploy", Status: "running", Payload: []byte(`{"application_id":"app"}`)}
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/agent/jobs", nil)
+	req.Header.Set("Authorization", "Bearer shared-token")
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("claim %d %s", rec.Code, rec.Body.String())
+	}
+	var job store.Job
+	if err := json.Unmarshal(rec.Body.Bytes(), &job); err != nil {
+		t.Fatal(err)
+	}
+	if job.ID != "job-1" || job.Type != "deploy" || job.Status != "running" {
+		t.Fatalf("%+v", job)
+	}
+
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/agent/jobs/job-1/result", strings.NewReader(`{"status":"failed","error":"boom","container_id":"cid","image_ref":"img","logs":"log","observed_status":"missing"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer shared-token")
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("result %d %s", rec.Code, rec.Body.String())
+	}
+	if backend.finishedID != "job-1" || backend.finished.Status != "failed" || backend.finished.ObservedStatus != "missing" || backend.finished.ContainerID != "cid" {
+		t.Fatalf("%s %+v", backend.finishedID, backend.finished)
+	}
+
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/agent/jobs/job-1/result", strings.NewReader(`{"status":"succeeded"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer shared-token")
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent || backend.finished.Status != "succeeded" || backend.finished.ObservedStatus != "" {
+		t.Fatalf("repeat %d %+v", rec.Code, backend.finished)
+	}
+
+	backend.finishErr = store.ErrInvalid
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/agent/jobs/job-1/result", strings.NewReader(`{"status":"running"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer shared-token")
+	srv.ServeHTTP(rec, req)
+	assertCode(t, rec, http.StatusBadRequest, "invalid")
+
+	backend.finishErr = store.ErrNotFound
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/agent/jobs/missing/result", strings.NewReader(`{"status":"failed"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer shared-token")
+	srv.ServeHTTP(rec, req)
+	assertCode(t, rec, http.StatusNotFound, "not_found")
+}
+
+func TestDockerEnvironmentsRouteKept(t *testing.T) {
+	srv := New(&countingBackend{}, "shared-token").Routes()
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/docker-environments", nil)
+	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: "ok"})
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != "[]" {
+		t.Fatalf("status %d body %s", rec.Code, rec.Body.String())
+	}
+
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/platform-environments", nil)
+	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: "ok"})
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("platform-environments %d", rec.Code)
+	}
+}
+
+type recordingAgent struct {
+	stubBackend
+	hello      store.EngineReport
+	beat       store.EngineReport
+	job        store.Job
+	claimErr   error
+	finishedID string
+	finished   store.JobResult
+	finishErr  error
+}
+
+func (a *recordingAgent) Hello(_ context.Context, rep store.EngineReport) (store.Environment, error) {
+	a.hello = rep
+	return store.Environment{ID: "env", Name: "local", RuntimeMode: "standalone", Status: "connected", Fresh: true}, nil
+}
+
+func (a *recordingAgent) Heartbeat(_ context.Context, rep store.EngineReport) error {
+	a.beat = rep
+	return nil
+}
+
+func (a *recordingAgent) ClaimJob(context.Context) (store.Job, error) {
+	if a.claimErr != nil {
+		return store.Job{}, a.claimErr
+	}
+	return a.job, nil
+}
+
+func (a *recordingAgent) FinishJob(_ context.Context, id string, res store.JobResult) error {
+	a.finishedID = id
+	a.finished = res
+	return a.finishErr
+}
+
+func assertCode(t *testing.T, rec *httptest.ResponseRecorder, status int, code string) {
+	t.Helper()
+	if rec.Code != status {
+		t.Fatalf("status %d body %s", rec.Code, rec.Body.String())
+	}
+	var body map[string]string
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body["code"] != code {
+		t.Fatalf("code %q", body["code"])
+	}
+}

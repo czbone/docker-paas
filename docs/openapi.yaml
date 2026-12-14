@@ -48,6 +48,7 @@ paths:
   /api/v1/docker-environments:
     get:
       summary: Docker Platform Environment の一覧（Stage 1互換エンドポイント）
+      description: この範囲の Environment API。このパスは維持し、削除予定にはしない。/api/v1/platform-environments は追加しない。
       responses:
         "200":
           description: Stage 1 ではローカル Docker だけ

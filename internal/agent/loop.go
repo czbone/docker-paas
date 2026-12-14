@@ -22,6 +22,14 @@ type controlClient struct {
 	http  *http.Client
 }
 
+// pollInterval is the wait before Hello or a job claim is repeated.
+// heartbeatInterval is the Heartbeat period.
+// Tests may shorten them.
+var (
+	pollInterval      = 3 * time.Second
+	heartbeatInterval = 10 * time.Second
+)
+
 func newControlClient(base, token string) *controlClient {
 	return &controlClient{
 		base:  strings.TrimRight(base, "/"),
@@ -128,10 +136,15 @@ func responseError(resp *http.Response) error {
 	return fmt.Errorf("control plane %d: %s", resp.StatusCode, strings.TrimSpace(string(b)))
 }
 
+type engineClient interface {
+	Info(ctx context.Context) (EngineInfo, error)
+	ListManaged(ctx context.Context) ([]Observation, error)
+}
+
 // Agent polls the control plane and executes Docker work.
 type Agent struct {
 	client *controlClient
-	docker *Docker
+	docker engineClient
 	runner *Runner
 }
 
@@ -156,14 +169,14 @@ func (a *Agent) Run(ctx context.Context) error {
 		info, err := a.docker.Info(ctx)
 		if err != nil {
 			log.Printf("Docker の情報を取得できません: %v", err)
-			if !sleep(ctx, 3*time.Second) {
+			if !sleep(ctx, pollInterval) {
 				return nil
 			}
 			continue
 		}
 		if err := a.client.Hello(ctx, info); err != nil {
 			log.Printf("control plane への接続に失敗しました: %v", err)
-			if !sleep(ctx, 3*time.Second) {
+			if !sleep(ctx, pollInterval) {
 				return nil
 			}
 			continue
@@ -177,13 +190,13 @@ func (a *Agent) Run(ctx context.Context) error {
 		job, err := a.client.Claim(ctx)
 		if err != nil {
 			log.Printf("ジョブの取得に失敗しました: %v", err)
-			if !sleep(ctx, 3*time.Second) {
+			if !sleep(ctx, pollInterval) {
 				return nil
 			}
 			continue
 		}
 		if job == nil {
-			if !sleep(ctx, 3*time.Second) {
+			if !sleep(ctx, pollInterval) {
 				return nil
 			}
 			continue
@@ -193,7 +206,7 @@ func (a *Agent) Run(ctx context.Context) error {
 }
 
 func (a *Agent) heartbeatLoop(ctx context.Context, mu *sync.Mutex) {
-	ticker := time.NewTicker(10 * time.Second)
+	ticker := time.NewTicker(heartbeatInterval)
 	defer ticker.Stop()
 	for {
 		select {

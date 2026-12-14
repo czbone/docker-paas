@@ -42,7 +42,7 @@ go test ./...
 
 ビルド失敗の結果では、Observed State、コンテナ ID、Image Ref を維持します。コンテナ削除後の起動失敗では、Observed State を `missing`、コンテナ ID を空にし、Image Ref と Desired State は維持します。
 
-ほかに、初期管理者とセッション、ホストポートの予約、Job の排他と取得、30 分超過の失敗記録、停止の成功時だけ Desired State を変えること、Environment の `connected` / `unknown` / `mode_mismatch` / 未接続、ログとエラーの末尾、マイグレーションの再実行を確認します。
+ほかに、初期管理者とセッション、ホストポートの予約、Job の排他と取得、30 分超過の失敗記録、停止の成功時だけ Desired State を変えること、Environment の `connected` / `unknown` / `mode_mismatch` / 未接続、ログとエラーの末尾、マイグレーションの再実行を確認します。Hello の再実行では `local` Environment と Agent の識別子を維持し、登録した実行方式は変えません。取得した Job の payload、および `docker_environments` と `agents` 以外へ Environment 関連や Agent 資格情報を追加しないことも確認します。
 
 ## この手順に含まれないもの
 

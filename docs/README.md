@@ -52,6 +52,7 @@
 
 | 資料 | 内容 |
 |---|---|
+| [reviews/2026-12-14-phase-1.md](reviews/2026-12-14-phase-1.md) | Phase 1 の契約確認と、WSL での Store テスト |
 | [reviews/2026-12-14-phase-0.md](reviews/2026-12-14-phase-0.md) | Phase 0 のテスト追加と、この環境で未確認の範囲 |
 | [reviews/2026-12-10-stage-1-status.md](reviews/2026-12-10-stage-1-status.md) | Stage 1 の受入確認まで完了した時点の開発状況 |
 | [reviews/2026-12-09-current-implementation-review.md](reviews/2026-12-09-current-implementation-review.md) | 受入確認前の実装調査 |
