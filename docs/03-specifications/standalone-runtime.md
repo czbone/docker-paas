@@ -1,9 +1,9 @@
 # Standalone ランタイム
 
 - ステータス: 確定
-- 更新日: 2026-12-09
+- 更新日: 2026-12-15
 
-この確定範囲が操作するのは、単一の Docker コンテナだけです。Swarm Service、Task、Stack は作りません。
+この確定範囲が操作するのは、単一の Docker コンテナだけです。Swarm Service、Task、Stack、Node は作りません。コンテナの Inspect、起動、削除は Standalone Adapter だけが行い、検出結果が `standalone` のときだけです。入口は [Runtime Adapter](runtime-adapter.md) です。
 
 ## コンテナ
 

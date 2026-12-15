@@ -393,15 +393,15 @@ func (s *Store) gate(ctx context.Context, tx pgx.Tx) error {
 	if err := lockSingleton(ctx, tx); err != nil {
 		return err
 	}
-	var status, mode string
+	var status, mode, detected string
 	var fresh bool
 	err := tx.QueryRow(ctx, `
-		SELECT status, runtime_mode,
+		SELECT status, runtime_mode, detected_mode,
 		       last_seen_at IS NOT NULL AND last_seen_at > now() - ($1 * interval '1 second')
 		FROM docker_environments
 		LIMIT 1
 		FOR UPDATE
-	`, runtime.AgentFreshSeconds).Scan(&status, &mode, &fresh)
+	`, runtime.AgentFreshSeconds).Scan(&status, &mode, &detected, &fresh)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrAgentOffline
 	}
@@ -411,7 +411,7 @@ func (s *Store) gate(ctx context.Context, tx pgx.Tx) error {
 	if !fresh {
 		return ErrAgentOffline
 	}
-	if status != "connected" || mode != "standalone" {
+	if !runtime.CapabilityFor(fresh, status, mode, detected).Deploy {
 		return ErrModeMismatch
 	}
 	return nil

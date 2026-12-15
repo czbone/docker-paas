@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"docker-paas/internal/runtime"
 )
 
 const apiTimeout = 30 * time.Second
@@ -24,30 +26,17 @@ var maxBuildContext = 256 << 20
 
 const maxBuildLog = 64 << 10
 
-// EngineInfo is the Docker state the control plane compares with the registered runtime mode.
-type EngineInfo struct {
-	Version    string
-	SwarmState string
-	SwarmID    string
-}
+// EngineInfo, Observation, and ContainerSpec are the runtime adapter values.
+type (
+	EngineInfo    = runtime.EngineInfo
+	Observation   = runtime.Observation
+	ContainerSpec = runtime.ContainerSpec
+)
 
-// Observation is one managed container.
-type Observation struct {
-	Name          string
-	ID            string
-	Status        string
-	Logs          string
-	ApplicationID string
-}
-
-// ContainerSpec is a container the agent creates.
-type ContainerSpec struct {
-	Name          string
-	Image         string
-	HostPort      int
-	ContainerPort int
-	Labels        map[string]string
-}
+var (
+	_ runtime.Reader     = (*Docker)(nil)
+	_ runtime.Standalone = (*Docker)(nil)
+)
 
 // Docker talks to the local Docker Engine over its Unix socket.
 type Docker struct {
@@ -195,6 +184,11 @@ func (d *Docker) RemoveContainer(ctx context.Context, name, applicationID string
 		return nil
 	}
 	return readAPIError(resp)
+}
+
+// InspectContainer reads one container and reports whether this application owns it.
+func (d *Docker) InspectContainer(ctx context.Context, name, applicationID string) (owned, found bool, err error) {
+	return d.inspectOwned(ctx, name, applicationID)
 }
 
 func (d *Docker) inspectOwned(ctx context.Context, name, applicationID string) (owned, found bool, err error) {

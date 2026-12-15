@@ -1,7 +1,7 @@
 # HTTP API
 
 - ステータス: 確定
-- 更新日: 2026-12-14
+- 更新日: 2026-12-15
 
 ブラウザは管理 UI の `/api/v1` を呼びます。管理 UI が Control Plane へ中継します。リクエストと応答のスキーマは [openapi.yaml](../openapi.yaml) です。
 
@@ -25,7 +25,7 @@ JSON の本文は 1 MiB までです。未知のフィールドは拒否し、40
 | ログ | `GET /api/v1/applications/{id}/logs` | 200 |
 | Deployment | `GET /api/v1/deployments/{id}` | 200 |
 
-`GET /api/v1/docker-environments` が、この範囲の Environment API です。このパスは維持し、削除予定にはしません。`/api/v1/platform-environments` は追加しません。
+`GET /api/v1/docker-environments` が、この範囲の Environment API です。このパスは維持し、削除予定にはしません。`/api/v1/platform-environments` は追加しません。各要素は `capabilities.deploy` と `capabilities.stop` を含みます。どちらも真なのは、`fresh` であり、`status` が `connected` であり、登録した実行方式と検出結果がどちらも `standalone` のときだけです。判定は [Runtime Adapter](../03-specifications/runtime-adapter.md) です。
 
 作成とログインは JSON と `application/x-www-form-urlencoded` を受けます。
 
@@ -48,7 +48,7 @@ JSON の本文は 1 MiB までです。未知のフィールドは拒否し、40
 |---|---|---|
 | `credentials` | 401 | メールアドレスまたはパスワードが違う |
 | `agent_offline` | 409 | Environment の行が無い、または `fresh` でない |
-| `mode_mismatch` | 409 | `fresh` だが `status` が `connected` でない、または登録した実行方式が `standalone` でない |
+| `mode_mismatch` | 409 | `fresh` だが、`status` が `connected` でない、登録した実行方式が `standalone` でない、または検出結果が `standalone` でない |
 | `port_in_use` | 409 | ホストポートが使用されている |
 | `job_active` | 409 | 実行中の処理が終わるまで待つ |
 | `not_found` | 404 | 見つからない |

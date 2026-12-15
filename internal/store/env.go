@@ -180,5 +180,9 @@ func scanEnvironment(row pgx.Row) (Environment, error) {
 		&env.ID, &env.Name, &env.RuntimeMode, &env.Status, &env.EngineVersion,
 		&env.SwarmID, &env.SwarmState, &env.DetectedMode, &env.LastSeenAt, &env.Fresh,
 	)
-	return env, err
+	if err != nil {
+		return Environment{}, err
+	}
+	env.Capabilities = runtime.CapabilityFor(env.Fresh, env.Status, env.RuntimeMode, env.DetectedMode)
+	return env, nil
 }

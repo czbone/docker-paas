@@ -3,6 +3,11 @@ export interface User {
   email: string;
 }
 
+export interface Capabilities {
+  deploy: boolean;
+  stop: boolean;
+}
+
 export interface Environment {
   id: string;
   name: string;
@@ -14,6 +19,7 @@ export interface Environment {
   swarm_state: string;
   last_seen_at?: string | null;
   fresh: boolean;
+  capabilities?: Capabilities;
 }
 
 export interface Application {
@@ -122,23 +128,37 @@ export function formatTime(value?: string | null): string {
   }).format(date);
 }
 
+export function canDeploy(env: Environment | undefined): boolean {
+  return env?.capabilities?.deploy === true;
+}
+
+export function canStop(env: Environment | undefined): boolean {
+  return env?.capabilities?.stop === true;
+}
+
+const operationBlocked = "作成、再デプロイ、停止はできません";
+
 export function environmentLabel(env: Environment | undefined): { title: string; detail: string } {
   if (!env || !env.fresh) {
     if (env?.status === "mode_mismatch") {
-      return { title: "未接続", detail: "直前の検査では実行方式が一致していませんでした" };
+      return { title: "未接続", detail: `直前の検査では実行方式が一致していませんでした。${operationBlocked}` };
     }
-    return { title: "未接続", detail: "Agent からの接続を待っています" };
+    return { title: "未接続", detail: `Agent からの接続を待っています。${operationBlocked}` };
   }
   if (env.status === "mode_mismatch") {
     return {
       title: "実行方式の不一致",
-      detail: `登録は ${env.runtime_mode}、検出は ${env.detected_mode || "不明"} です。デプロイは停止しています`,
+      detail: `登録は ${env.runtime_mode}、検出は ${env.detected_mode || "不明"} です。${operationBlocked}`,
     };
   }
   if (env.status === "connected") {
-    return { title: "接続中", detail: `実行方式は ${env.runtime_mode} です` };
+    const mode = `実行方式は ${env.runtime_mode} です`;
+    if (!canDeploy(env) || !canStop(env)) {
+      return { title: "接続中", detail: `${mode}。${operationBlocked}` };
+    }
+    return { title: "接続中", detail: mode };
   }
-  return { title: "未確認", detail: "Docker の状態をまだ判定できていません" };
+  return { title: "未確認", detail: `Docker の状態をまだ判定できていません。${operationBlocked}` };
 }
 
 export function appAccessURL(pageURL: URL, hostPort: number): string {

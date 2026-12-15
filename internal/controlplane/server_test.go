@@ -405,6 +405,59 @@ func TestAgentProtocol(t *testing.T) {
 	assertCode(t, rec, http.StatusNotFound, "not_found")
 }
 
+func TestEnvironmentCapabilitiesJSON(t *testing.T) {
+	backend := &capabilityBackend{envs: []store.Environment{
+		{ID: "connected", RuntimeMode: "standalone", Status: "connected", DetectedMode: "standalone", Fresh: true},
+		{ID: "offline", RuntimeMode: "standalone", Status: "connected", DetectedMode: "standalone", Fresh: false},
+		{ID: "mismatch", RuntimeMode: "standalone", Status: "mode_mismatch", DetectedMode: "swarm", Fresh: true},
+		{ID: "unknown", RuntimeMode: "standalone", Status: "unknown", DetectedMode: "unknown", Fresh: true},
+		{ID: "registered-swarm", RuntimeMode: "swarm", Status: "connected", DetectedMode: "swarm", Fresh: true},
+	}}
+	srv := New(backend, "shared-token").Routes()
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/docker-environments", nil)
+	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: "ok"})
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d body %s", rec.Code, rec.Body.String())
+	}
+	var body []struct {
+		ID           string `json:"id"`
+		Capabilities struct {
+			Deploy bool `json:"deploy"`
+			Stop   bool `json:"stop"`
+		} `json:"capabilities"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]bool{
+		"connected":        true,
+		"offline":          false,
+		"mismatch":         false,
+		"unknown":          false,
+		"registered-swarm": false,
+	}
+	if len(body) != len(want) {
+		t.Fatalf("count %d", len(body))
+	}
+	for _, item := range body {
+		allow, ok := want[item.ID]
+		if !ok || item.Capabilities.Deploy != allow || item.Capabilities.Stop != allow {
+			t.Fatalf("%s deploy %v stop %v", item.ID, item.Capabilities.Deploy, item.Capabilities.Stop)
+		}
+	}
+}
+
+type capabilityBackend struct {
+	countingBackend
+	envs []store.Environment
+}
+
+func (b capabilityBackend) ListEnvironments(context.Context) ([]store.Environment, error) {
+	return b.envs, nil
+}
+
 func TestDockerEnvironmentsRouteKept(t *testing.T) {
 	srv := New(&countingBackend{}, "shared-token").Routes()
 	rec := httptest.NewRecorder()

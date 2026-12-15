@@ -1,11 +1,15 @@
 ---
 import Base from "../../layouts/Base.astro";
-import { errorMessage, loadJSON, type User } from "../../lib/cp";
+import { canDeploy, environmentLabel, errorMessage, loadJSON, type Environment, type User } from "../../lib/cp";
 
 const me = await loadJSON<User>("/api/v1/me", Astro.request);
 if (me.status === 401 || !me.data) {
   return Astro.redirect("/login");
 }
+const envs = await loadJSON<Environment[]>("/api/v1/docker-environments", Astro.request);
+const env = envs.data?.[0];
+const deployAllowed = canDeploy(env);
+const blocked = deployAllowed ? "" : environmentLabel(env).detail;
 const submitted = Astro.url.searchParams.has("error");
 const message = errorMessage(Astro.url.searchParams.get("error"));
 const field = (key: string, fallback = "") => (submitted ? (Astro.url.searchParams.get(key) ?? "") : fallback);
@@ -27,6 +31,7 @@ const containerPort = field("container_port");
   <p class="callout">
     信頼できない Dockerfile のビルドは、この Docker ホスト上で高い権限の処理になります。内容を確認できるリポジトリだけを指定してください。
   </p>
+  {blocked && <p class="callout">{blocked}</p>}
   {message && <p class="callout bad">{message}</p>}
   <form class="panel" method="post" action="/api/v1/applications">
     <div class="form-grid">
@@ -56,7 +61,7 @@ const containerPort = field("container_port");
       </label>
     </div>
     <div class="actions">
-      <button type="submit">作成して起動</button>
+      <button type="submit" disabled={!deployAllowed}>作成して起動</button>
       <a class="button secondary" href="/apps">戻る</a>
     </div>
   </form>

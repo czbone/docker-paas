@@ -2,6 +2,7 @@
 import Base from "../../layouts/Base.astro";
 import {
   appAccessURL,
+  canDeploy,
   environmentLabel,
   formatTime,
   loadJSON,
@@ -27,7 +28,11 @@ const envText = environmentLabel(env);
       <h1>アプリケーション</h1>
       <p class="lede">公開 GitHub リポジトリの Dockerfile からコンテナを起動します。</p>
     </div>
-    <a class="button" href="/apps/new">アプリケーションを作成</a>
+    {canDeploy(env) ? (
+      <a class="button" href="/apps/new">アプリケーションを作成</a>
+    ) : (
+      <button type="button" disabled>アプリケーションを作成</button>
+    )}
   </div>
 
   <section class="panel">

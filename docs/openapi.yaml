@@ -327,6 +327,15 @@ components:
         fresh:
           type: boolean
           description: 行があり last_seen_at から 30 秒以内なら真。偽は未接続であり、保存する status ではない
+        capabilities:
+          type: object
+          description: 保存しない。fresh かつ status が connected かつ登録した実行方式と検出結果がどちらも standalone のときだけ deploy と stop が真
+          required: [deploy, stop]
+          properties:
+            deploy:
+              type: boolean
+            stop:
+              type: boolean
     ApplicationCreate:
       type: object
       required: [name, repo_url, host_port, container_port]

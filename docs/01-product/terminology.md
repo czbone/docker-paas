@@ -1,7 +1,7 @@
 # 用語
 
 - ステータス: 確定
-- 更新日: 2026-12-09
+- 更新日: 2026-12-15
 
 | 用語 | 意味 |
 |---|---|
@@ -12,6 +12,8 @@
 | Platform Environment | 実行基盤の管理単位。Docker Engine、Swarm Cluster、将来のKubernetes Clusterを表す |
 | Application Environment | Project内のDevelopment、Staging、Production等の論理的ライフサイクル区分。Platform Environmentとは別概念 |
 | Runtime Mode | Docker Platform Environment の実行方式。`standalone` または `swarm` |
+| Runtime Adapter | Agent が Docker の操作差を分けて呼ぶ境界。この確定範囲では Standalone の変更だけを実行する |
+| Capability | Environment の接続と実行方式から決まる、デプロイと停止の可否。保存しない |
 | Deployment Target | ApplicationまたはShared ServiceとPlatform Environmentを結ぶ配置関係 |
 | Component | Applicationを構成する論理的な実行要素。Docker ContainerやSwarm Serviceとは別概念 |
 | Application | 利用者が登録したリポジトリとポート、および Desired State と Observed State |

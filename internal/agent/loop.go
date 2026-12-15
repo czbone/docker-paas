@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"docker-paas/internal/jobspec"
+	"docker-paas/internal/runtime"
 )
 
 type controlClient struct {
@@ -250,19 +251,36 @@ func (a *Agent) heartbeat(ctx context.Context) {
 	}
 }
 
+func (a *Agent) refuseChange(ctx context.Context) (Result, bool) {
+	info, err := a.docker.Info(ctx)
+	if err != nil {
+		return failedResult("Docker の実行方式を確認できないため実行しませんでした", ""), true
+	}
+	if runtime.Detect(info.SwarmState) != "standalone" {
+		return failedResult("検出した実行方式が standalone ではないため実行しませんでした", ""), true
+	}
+	return Result{}, false
+}
+
 func (a *Agent) execute(ctx context.Context, job *remoteJob) {
 	jobCtx, cancel := context.WithTimeout(ctx, jobTimeout)
 	defer cancel()
 	result := Result{Status: "failed", Error: "未対応のジョブです"}
 	switch job.Type {
-	case "deploy":
-		var payload jobspec.Deploy
-		if err := json.Unmarshal(job.Payload, &payload); err != nil {
-			result = failedResult("ジョブの内容を読めませんでした", "")
-		} else {
-			result = a.runner.Deploy(jobCtx, payload)
+	case "deploy", "stop":
+		if refused, blocked := a.refuseChange(jobCtx); blocked {
+			result = refused
+			break
 		}
-	case "stop":
+		if job.Type == "deploy" {
+			var payload jobspec.Deploy
+			if err := json.Unmarshal(job.Payload, &payload); err != nil {
+				result = failedResult("ジョブの内容を読めませんでした", "")
+			} else {
+				result = a.runner.Deploy(jobCtx, payload)
+			}
+			break
+		}
 		var payload jobspec.Stop
 		if err := json.Unmarshal(job.Payload, &payload); err != nil {
 			result = failedResult("ジョブの内容を読めませんでした", "")

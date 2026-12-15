@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"docker-paas/internal/runtime"
 	"docker-paas/internal/store"
 	"docker-paas/internal/validate"
 )
@@ -15,6 +16,9 @@ func (s *Server) listEnvironments(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.writeErr(w, r, err, "/apps")
 		return
+	}
+	for i := range envs {
+		envs[i].Capabilities = runtime.CapabilityFor(envs[i].Fresh, envs[i].Status, envs[i].RuntimeMode, envs[i].DetectedMode)
 	}
 	writeJSON(w, http.StatusOK, envs)
 }

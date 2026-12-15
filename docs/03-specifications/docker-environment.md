@@ -1,7 +1,7 @@
 # Docker Environment
 
 - ステータス: 確定
-- 更新日: 2026-12-14
+- 更新日: 2026-12-15
 
 この文書の `Docker Environment` は、共通管理モデル上の `Docker Platform Environment` をStage 1の互換用語として表します。`Application Environment`、`Organization`、`Project`はこの確定範囲には含めません。
 
@@ -33,9 +33,11 @@ Agent が報告する値です。
 
 | 条件 | デプロイと停止 |
 |---|---|
-| `fresh` であり、`status` が `connected` であり、登録した実行方式が `standalone` | 受け付ける |
-| 行が無い、または `fresh` でない | 拒否する |
-| `fresh` であり、`status` が `connected` でない、または登録した実行方式が `standalone` でない | 拒否する |
+| `fresh` であり、`status` が `connected` であり、登録した実行方式と検出結果がどちらも `standalone` | 受け付ける。Capability の `deploy` と `stop` は真 |
+| 行が無い、または `fresh` でない | 拒否する。Capability は両方偽 |
+| `fresh` であり、上記の受付条件を満たさない | 拒否する。Capability は両方偽 |
+
+Capability は保存しません。一覧の各要素が `capabilities.deploy` と `capabilities.stop` を返します。管理 UI はこの値で作成、再デプロイ、停止を無効にします。判定の詳細は [Runtime Adapter](runtime-adapter.md) です。
 
 Hello と Heartbeat は `last_seen_at` を更新し、その時点の `status` を書き直します。Heartbeat がコンテナ観測を含むときは、アプリケーションの Observed State も更新します。観測の対応は [デプロイ](deployment.md) です。観測配列を省略した Heartbeat は、コンテナの観測値を変えません。空配列は、管理対象コンテナが無いという意味です。
 
@@ -49,4 +51,4 @@ Environment の参照はログインした管理者が行います。登録と�
 |---|---|---|
 | Agent トークンが不正 | 401 | `unauthorized` |
 | 行が無い、または `fresh` でない状態でのデプロイまたは停止 | 409 | `agent_offline` |
-| `fresh` だが `status` が `connected` でない、または登録した実行方式が `standalone` でない | 409 | `mode_mismatch` |
+| `fresh` だが、`status` が `connected` でない、登録した実行方式が `standalone` でない、または検出結果が `standalone` でない | 409 | `mode_mismatch` |

@@ -149,7 +149,11 @@ func TestExecuteReportsUnsupportedAndUnreadable(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer srv.Close()
-	a := &Agent{client: newControlClient(srv.URL, "shared-token"), runner: &Runner{}}
+	a := &Agent{
+		client: newControlClient(srv.URL, "shared-token"),
+		docker: &gateDocker{state: "inactive"},
+		runner: &Runner{},
+	}
 	ctx := context.Background()
 	a.execute(ctx, &remoteJob{ID: "job-1", Type: "restart", Payload: []byte(`{}`)})
 	a.execute(ctx, &remoteJob{ID: "job-2", Type: "deploy", Payload: []byte(`{`)})
@@ -348,6 +352,7 @@ type scriptEngine struct {
 	failInfo int
 	infos    int
 	lists    int
+	swarm    string
 }
 
 func (e *scriptEngine) Info(context.Context) (EngineInfo, error) {
@@ -357,7 +362,11 @@ func (e *scriptEngine) Info(context.Context) (EngineInfo, error) {
 	if e.infos <= e.failInfo {
 		return EngineInfo{}, errors.New("docker")
 	}
-	return EngineInfo{Version: "27.0.0", SwarmState: "inactive", SwarmID: "swarm-1"}, nil
+	state := e.swarm
+	if state == "" {
+		state = "inactive"
+	}
+	return EngineInfo{Version: "27.0.0", SwarmState: state, SwarmID: "swarm-1"}, nil
 }
 
 func (e *scriptEngine) infoCalls() int {

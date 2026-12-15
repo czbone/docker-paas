@@ -1,0 +1,58 @@
+# Runtime Adapter
+
+- ステータス: 確定
+- 更新日: 2026-12-15
+
+Docker Engine API を呼ぶのは Agent だけです。Control Plane は Docker を呼ばず、保存済みの Environment から Capability を計算して、デプロイと停止を受け付けるかを決めます。
+
+この確定範囲の操作は、単一コンテナだけです。Compose、Swarm の Service、Task、Stack、Node は扱いません。複数の Environment、表の改名、`/api/v1/platform-environments`、Agent ごとの資格情報、アプリケーションや Job と Environment の関連は追加しません。スキーマ変更はありません。
+
+## 操作の区分
+
+共通の読み取りは、次です。
+
+- Docker 情報の取得
+- 管理対象コンテナの一覧
+- コンテナログの取得
+
+Hello と Heartbeat は、検出結果が `standalone` でなくても読み取りを行います。検出には Docker 情報が必要です。一覧があるときの Observed State の更新は、[Docker Environment](docker-environment.md) のままです。
+
+Standalone の変更は、次です。
+
+- 詳細の Inspect。停止と削除の前の所有確認に使います
+- 起動。コンテナを作成して開始します。止まっている任意のコンテナを `start` する操作ではありません
+- 削除
+
+利用者向けのコンテナ CRUD API は追加しません。イメージビルドは Runtime Adapter の操作ではありません。デプロイは、検出結果が `standalone` のときだけ、[ビルド](build-system.md) の手順を実行します。
+
+Swarm 用の Adapter はありません。Service、Task、Stack、Node の API は呼びません。検出結果が `swarm` または `unknown` のとき、Standalone の作成と削除には読み替えません。
+
+## 実行直前の判定
+
+Agent は `deploy` と `stop` の実行直前に Docker 情報を読みます。検出結果が `standalone` のときだけ、ビルドと変更操作に進みます。検出の対応は [実行方式](../02-architecture/runtime-architecture.md) です。
+
+それ以外のとき、および Docker 情報を読めないときは、clone の前に Job を失敗させます。Desired State、Observed State、コンテナ ID、Image Ref は変えません。`observed_status` は空です。
+
+| 条件 | Job のエラー |
+|---|---|
+| 検出結果が `standalone` でない | 検出した実行方式が standalone ではないため実行しませんでした |
+| Docker 情報を読めない | Docker の実行方式を確認できないため実行しませんでした |
+
+登録した実行方式との照合と、受付時の HTTP 拒否は Control Plane が行います。
+
+## Capability
+
+Capability は保存しません。`deploy` と `stop` は、同じ判定の結果です。
+
+両方が真になるのは、次をすべて満たすときだけです。
+
+- `fresh` である
+- `status` が `connected` である
+- 登録した実行方式が `standalone` である
+- 検出結果が `standalone` である
+
+行が無い、または `fresh` でないときは、両方偽です。このときのデプロイと停止は 409 `agent_offline` です。`fresh` でも上記を満たさないときは、両方偽です。このときのデプロイと停止は 409 `mode_mismatch` です。新しい `code` は追加しません。
+
+作成と再デプロイは `deploy`、停止は `stop` を見ます。管理 UI はこの値でボタンを無効にし、未接続、実行方式の不一致、未確認の理由を表示します。API は画面とは別に、同じ判定で拒否します。
+
+`GET /api/v1/docker-environments` の各要素は、`capabilities.deploy` と `capabilities.stop` を含みます。

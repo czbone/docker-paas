@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"docker-paas/internal/runtime"
 	"docker-paas/internal/validate"
 )
 
@@ -27,16 +28,17 @@ type User struct {
 
 // Environment is the single local Docker engine in this stage.
 type Environment struct {
-	ID            string     `json:"id"`
-	Name          string     `json:"name"`
-	RuntimeMode   string     `json:"runtime_mode"`
-	Status        string     `json:"status"`
-	EngineVersion string     `json:"engine_version"`
-	SwarmID       string     `json:"swarm_id"`
-	SwarmState    string     `json:"swarm_state"`
-	DetectedMode  string     `json:"detected_mode"`
-	LastSeenAt    *time.Time `json:"last_seen_at"`
-	Fresh         bool       `json:"fresh"`
+	ID            string             `json:"id"`
+	Name          string             `json:"name"`
+	RuntimeMode   string             `json:"runtime_mode"`
+	Status        string             `json:"status"`
+	EngineVersion string             `json:"engine_version"`
+	SwarmID       string             `json:"swarm_id"`
+	SwarmState    string             `json:"swarm_state"`
+	DetectedMode  string             `json:"detected_mode"`
+	LastSeenAt    *time.Time         `json:"last_seen_at"`
+	Fresh         bool               `json:"fresh"`
+	Capabilities  runtime.Capability `json:"capabilities"`
 }
 
 // Application is the desired definition plus the last observation.

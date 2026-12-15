@@ -2,13 +2,17 @@
 import Base from "../../layouts/Base.astro";
 import {
   appAccessURL,
+  canDeploy,
+  canStop,
   desiredLabel,
+  environmentLabel,
   errorMessage,
   formatTime,
   jobLabel,
   loadJSON,
   observedLabel,
   type ApplicationDetail,
+  type Environment,
   type User,
 } from "../../lib/cp";
 
@@ -17,6 +21,11 @@ const me = await loadJSON<User>("/api/v1/me", Astro.request);
 if (me.status === 401 || !me.data) {
   return Astro.redirect("/login");
 }
+const envs = await loadJSON<Environment[]>("/api/v1/docker-environments", Astro.request);
+const env = envs.data?.[0];
+const deployAllowed = canDeploy(env);
+const stopAllowed = canStop(env);
+const blocked = deployAllowed && stopAllowed ? "" : environmentLabel(env).detail;
 const detail = await loadJSON<ApplicationDetail>(`/api/v1/applications/${encodeURIComponent(id)}`, Astro.request);
 if (detail.status === 404 || !detail.data) {
   Astro.response.status = 404;
@@ -51,6 +60,7 @@ const accessURL = app ? appAccessURL(Astro.url, app.host_port) : "";
           {active ? "処理中" : observedLabel(app.observed_status)}
         </span>
       </div>
+      {blocked && <p class="callout">{blocked}</p>}
       {message && <p class="callout bad">{message}</p>}
       {latestError && <p class="callout bad">{latestError}</p>}
 
@@ -64,10 +74,10 @@ const accessURL = app ? appAccessURL(Astro.url, app.host_port) : "";
         <p>最終確認 {formatTime(app.observed_at)}</p>
         <div class="actions">
           <form method="post" action={`/api/v1/applications/${app.id}/deployments`}>
-            <button type="submit">再デプロイ</button>
+            <button type="submit" disabled={!deployAllowed}>再デプロイ</button>
           </form>
           <form method="post" action={`/api/v1/applications/${app.id}/stop`}>
-            <button class="danger" type="submit">停止</button>
+            <button class="danger" type="submit" disabled={!stopAllowed}>停止</button>
           </form>
         </div>
       </section>
