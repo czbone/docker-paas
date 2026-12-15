@@ -8,3 +8,4 @@ bin
 .env
 deploy/.env
 **/.DS_Store
+*.local
