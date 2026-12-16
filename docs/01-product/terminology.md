@@ -1,14 +1,14 @@
 # 用語
 
 - ステータス: 確定
-- 更新日: 2026-12-15
+- 更新日: 2026-12-16
 
 | 用語 | 意味 |
 |---|---|
 | Control Plane | 認証、Environment、アプリケーション、Deployment、Job を扱う HTTP API |
 | 管理 UI | ログインと操作の画面。ブラウザの `/api` を Control Plane へ中継する |
-| Agent | インストール先で Docker Engine API を操作し、Control Plane へ結果を報告するプロセス |
-| Docker Environment | Stage 1 の既存名。共通管理モデルの Docker Platform Environment を表し、この確定範囲ではインストール先の 1 台だけ |
+| Agent | Docker Engine API を操作し、Control Plane へ結果を報告するプロセス。Environment ごとに 1 件 |
+| Docker Environment | 共通管理モデルの Docker Platform Environment を表す。インストール先の `local` と、利用者が登録した追加の Docker Engine |
 | Platform Environment | 実行基盤の管理単位。Docker Engine、Swarm Cluster、将来のKubernetes Clusterを表す |
 | Application Environment | Project内のDevelopment、Staging、Production等の論理的ライフサイクル区分。Platform Environmentとは別概念 |
 | Runtime Mode | Docker Platform Environment の実行方式。`standalone` または `swarm` |

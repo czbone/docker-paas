@@ -25,8 +25,12 @@ const { title, email = null, refresh = false } = Astro.props;
       <header class="topbar">
         <a class="brand" href="/apps">
           <strong>docker-paas</strong>
-          <span>単一サーバーのアプリケーション</span>
+          <span>アプリケーションと Environment</span>
         </a>
+        <nav class="nav">
+          <a href="/apps">アプリケーション</a>
+          <a href="/environments">Environment</a>
+        </nav>
         {email && (
           <form method="post" action="/api/v1/logout">
             <button class="secondary" type="submit">{email} からログアウト</button>

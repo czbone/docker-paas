@@ -107,6 +107,9 @@ export const errorText: Record<string, string> = {
   port_in_use: "そのホストポートは別のアプリケーションが使用しています",
   job_active: "実行中の処理が終わるまで待ってください",
   not_found: "対象が見つかりません",
+  name_in_use: "その名前の Environment は既にあります",
+  environment_protected: "インストール先の Environment は削除できません",
+  environment_in_use: "アプリケーションが残っている Environment は削除できません",
   unauthorized: "ログインが必要です",
   invalid: "要求の形式を確認してください",
   error: "処理に失敗しました",
@@ -126,6 +129,10 @@ export function formatTime(value?: string | null): string {
     timeStyle: "medium",
     timeZone: "Asia/Tokyo",
   }).format(date);
+}
+
+export function localEnvironment(envs: Environment[] | null | undefined): Environment | undefined {
+  return envs?.find((env) => env.name === "local");
 }
 
 export function canDeploy(env: Environment | undefined): boolean {

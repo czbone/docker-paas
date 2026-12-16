@@ -1,7 +1,7 @@
 # HTTP API
 
 - ステータス: 確定
-- 更新日: 2026-12-15
+- 更新日: 2026-12-16
 
 ブラウザは管理 UI の `/api/v1` を呼びます。管理 UI が Control Plane へ中継します。リクエストと応答のスキーマは [openapi.yaml](../openapi.yaml) です。
 
@@ -16,7 +16,12 @@ JSON の本文は 1 MiB までです。未知のフィールドは拒否し、40
 | ログイン | `POST /api/v1/login` | JSON は 200 と利用者。フォームは 303 で `/apps` |
 | ログアウト | `POST /api/v1/logout` | JSON は 204。フォームは 303 で `/login` |
 | 自分 | `GET /api/v1/me` | 200 と利用者 |
-| Docker Platform Environment 一覧（Stage 1互換名） | `GET /api/v1/docker-environments` | 200 と配列 |
+| Docker Platform Environment 一覧（互換名） | `GET /api/v1/docker-environments` | 200 と配列 |
+| Docker Platform Environment 一覧 | `GET /api/v1/platform-environments` | 200 と配列。互換 API と同じ要素 |
+| Docker Platform Environment の登録 | `POST /api/v1/platform-environments` | JSON は 201 と Environment、一度だけの `agent_token`。本文は `name` だけ |
+| Docker Platform Environment の詳細 | `GET /api/v1/platform-environments/{id}` | 200。トークンは返さない |
+| Docker Platform Environment の削除 | `DELETE /api/v1/platform-environments/{id}` | JSON は 204 |
+| 同じ削除のフォーム | `POST /api/v1/platform-environments/{id}/delete` | 303 で `/environments` |
 | アプリ一覧 | `GET /api/v1/applications` | 200。ログ本文は空 |
 | 作成 | `POST /api/v1/applications` | JSON は 201 と `DeployResponse`。フォームは詳細へ 303 |
 | 詳細 | `GET /api/v1/applications/{id}` | 200。アプリ、直近の Deployment、直近 20 件の Job |
@@ -25,9 +30,11 @@ JSON の本文は 1 MiB までです。未知のフィールドは拒否し、40
 | ログ | `GET /api/v1/applications/{id}/logs` | 200 |
 | Deployment | `GET /api/v1/deployments/{id}` | 200 |
 
-`GET /api/v1/docker-environments` が、この範囲の Environment API です。このパスは維持し、削除予定にはしません。`/api/v1/platform-environments` は追加しません。各要素は `capabilities.deploy` と `capabilities.stop` を含みます。どちらも真なのは、`fresh` であり、`status` が `connected` であり、登録した実行方式と検出結果がどちらも `standalone` のときだけです。判定は [Runtime Adapter](../03-specifications/runtime-adapter.md) です。
+`GET /api/v1/docker-environments` は、`GET /api/v1/platform-environments` と同じ一覧です。このパスは維持し、削除予定にはしません。各要素は `capabilities.deploy` と `capabilities.stop` を含みます。どちらも真なのは、`fresh` であり、`status` が `connected` であり、登録した実行方式と検出結果がどちらも `standalone` のときだけです。判定は [Runtime Adapter](../03-specifications/runtime-adapter.md) です。
 
-作成とログインは JSON と `application/x-www-form-urlencoded` を受けます。
+登録の JSON 成功は 201 です。応答の `agent_token` はこのときだけ含めます。詳細と一覧には含めません。フォームから登録する場合、管理 UI がこの JSON を受け、トークンをクエリに載せずに一度だけ表示します。名前の規則と削除の拒否は [Docker Environment](../03-specifications/docker-environment.md) です。
+
+作成とログインは JSON と `application/x-www-form-urlencoded` を受けます。Environment の登録は JSON だけを受けます。
 
 ## Agent
 
@@ -47,8 +54,11 @@ JSON の本文は 1 MiB までです。未知のフィールドは拒否し、40
 | code | HTTP | 意味 |
 |---|---|---|
 | `credentials` | 401 | メールアドレスまたはパスワードが違う |
-| `agent_offline` | 409 | Environment の行が無い、または `fresh` でない |
-| `mode_mismatch` | 409 | `fresh` だが、`status` が `connected` でない、登録した実行方式が `standalone` でない、または検出結果が `standalone` でない |
+| `agent_offline` | 409 | 対象 Environment の行が無い、または `fresh` でない |
+| `mode_mismatch` | 409 | 対象 Environment が `fresh` だが、`status` が `connected` でない、登録した実行方式が `standalone` でない、または検出結果が `standalone` でない |
+| `name_in_use` | 409 | Environment の名前が使用されている |
+| `environment_protected` | 409 | 名前 `local` は削除できない |
+| `environment_in_use` | 409 | アプリケーションまたは Job が残っている Environment は削除できない |
 | `port_in_use` | 409 | ホストポートが使用されている |
 | `job_active` | 409 | 実行中の処理が終わるまで待つ |
 | `not_found` | 404 | 見つからない |

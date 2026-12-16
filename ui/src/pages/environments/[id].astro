@@ -1,0 +1,54 @@
+---
+import Base from "../../layouts/Base.astro";
+import { environmentLabel, errorMessage, formatTime, loadJSON, type Environment, type User } from "../../lib/cp";
+
+const id = Astro.params.id ?? "";
+const me = await loadJSON<User>("/api/v1/me", Astro.request);
+if (me.status === 401 || !me.data) {
+  return Astro.redirect("/login");
+}
+const loaded = await loadJSON<Environment>(`/api/v1/platform-environments/${encodeURIComponent(id)}`, Astro.request);
+if (loaded.status === 404 || !loaded.data) {
+  Astro.response.status = 404;
+}
+const env = loaded.data;
+const label = environmentLabel(env);
+const message = errorMessage(Astro.url.searchParams.get("error"));
+---
+
+<Base title={env?.name ?? "Environment"} email={me.data.email}>
+  <div class="page-head">
+    <div>
+      <h1>{env?.name ?? "見つかりません"}</h1>
+      <p class="lede">
+        {env?.name === "local"
+          ? "インストール先です。アプリケーションはここへ配置します。"
+          : "接続の監視だけを行います。アプリケーションは配置しません。"}
+      </p>
+    </div>
+    {env && <span class:list={["pill", env.fresh && env.status === "connected" ? "ok" : "warn"]}>{label.title}</span>}
+  </div>
+  {message && <p class="callout bad">{message}</p>}
+  {env ? (
+    <section class="panel">
+      <p>{label.detail}</p>
+      <p class="meta">Engine {env.engine_version || "—"} / Swarm {env.swarm_state || "—"} / Swarm ID {env.swarm_id || "—"}</p>
+      <p class="meta">登録 {env.runtime_mode} / 検出 {env.detected_mode || "—"}</p>
+      <p class="meta">最終接続 {formatTime(env.last_seen_at)}</p>
+      {env.name === "local" ? (
+        <p class="meta">この Environment は削除できません。</p>
+      ) : (
+        <form method="post" action={`/api/v1/platform-environments/${env.id}/delete`}>
+          <div class="actions">
+            <button class="danger" type="submit">登録を解除</button>
+          </div>
+        </form>
+      )}
+    </section>
+  ) : (
+    <section class="panel"><p>Environment が見つかりません。</p></section>
+  )}
+  <div class="actions">
+    <a class="button secondary" href="/environments">一覧へ戻る</a>
+  </div>
+</Base>

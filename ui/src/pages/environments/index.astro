@@ -1,0 +1,45 @@
+---
+import Base from "../../layouts/Base.astro";
+import { environmentLabel, errorMessage, formatTime, loadJSON, type Environment, type User } from "../../lib/cp";
+
+const me = await loadJSON<User>("/api/v1/me", Astro.request);
+if (me.status === 401 || !me.data) {
+  return Astro.redirect("/login");
+}
+const envs = await loadJSON<Environment[]>("/api/v1/platform-environments", Astro.request);
+const message = errorMessage(Astro.url.searchParams.get("error"));
+---
+
+<Base title="Environment" email={me.data.email}>
+  <div class="page-head">
+    <div>
+      <h1>Environment</h1>
+      <p class="lede">Docker Engine を登録し、接続状態を分けて確認します。アプリケーションの配置先は local です。</p>
+    </div>
+    <a class="button" href="/environments/new">Environment を登録</a>
+  </div>
+  {message && <p class="callout bad">{message}</p>}
+  {envs.data && envs.data.length > 0 ? (
+    <div class="cards">
+      {envs.data.map((env) => {
+        const label = environmentLabel(env);
+        return (
+          <a class="card" href={`/environments/${env.id}`}>
+            <div class="row">
+              <strong>{env.name}</strong>
+              <span class:list={["pill", env.fresh && env.status === "connected" ? "ok" : "warn"]}>{label.title}</span>
+            </div>
+            <p class="meta">{label.detail}</p>
+            {env.name !== "local" && <p class="meta">アプリケーションの配置先にはしません。</p>}
+            <p class="meta">登録 {env.runtime_mode} / 検出 {env.detected_mode || "—"}</p>
+            <p class="meta">最終接続 {formatTime(env.last_seen_at)}</p>
+          </a>
+        );
+      })}
+    </div>
+  ) : (
+    <section class="panel">
+      <p>Environment はまだありません。インストール先の Agent が接続すると local が登録されます。</p>
+    </section>
+  )}
+</Base>

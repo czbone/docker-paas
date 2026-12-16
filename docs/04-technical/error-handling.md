@@ -1,7 +1,7 @@
 # エラー処理
 
 - ステータス: 確定
-- 更新日: 2026-12-15
+- 更新日: 2026-12-16
 
 利用者へ返す HTTP と `code` は [HTTP API](api-specification.md) です。ここでは、失敗したあとに何が残るかを定めます。
 
@@ -27,7 +27,9 @@
 
 ## 観測
 
-未知の Docker 状態は `exited` にせず `unknown` です。対応表は [Standalone ランタイム](../03-specifications/standalone-runtime.md) です。実行中の Job があるアプリケーションは、Heartbeat の「一覧に無い」では `missing` にしません。
+未知の Docker 状態は `exited` にせず `unknown` です。対応表は [Standalone ランタイム](../03-specifications/standalone-runtime.md) です。実行中の Job があるアプリケーションは、Heartbeat の「一覧に無い」では `missing` にしません。Heartbeat が更新するのは、その Agent の Environment に紐づくアプリケーションだけです。他の Environment の Observed State は変えません。
+
+Environment の登録に失敗したときは、Environment と Agent の行を残しません。削除を拒否したときは、行も Docker 上のリソースも消しません。削除に成功したときは、このシステムの行だけを消します。
 
 ## 内部エラー
 

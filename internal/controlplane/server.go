@@ -29,6 +29,9 @@ type Backend interface {
 	DeleteSession(ctx context.Context, rawToken string) error
 	UserBySession(ctx context.Context, rawToken string) (store.User, error)
 	ListEnvironments(ctx context.Context) ([]store.Environment, error)
+	GetEnvironment(ctx context.Context, id string) (store.Environment, error)
+	CreateEnvironment(ctx context.Context, name string) (store.Environment, string, error)
+	DeleteEnvironment(ctx context.Context, id string) error
 	CreateApplication(ctx context.Context, in store.AppInput) (store.Application, store.Deployment, store.Job, error)
 	ListApplications(ctx context.Context) ([]store.Application, error)
 	GetApplication(ctx context.Context, id string) (store.ApplicationDetail, error)
@@ -36,10 +39,13 @@ type Backend interface {
 	StopApplication(ctx context.Context, id string) (store.Job, error)
 	GetDeployment(ctx context.Context, id string) (store.Deployment, error)
 	Logs(ctx context.Context, id string) (store.LogView, error)
-	Hello(ctx context.Context, rep store.EngineReport) (store.Environment, error)
-	Heartbeat(ctx context.Context, rep store.EngineReport) error
-	ClaimJob(ctx context.Context) (store.Job, error)
-	FinishJob(ctx context.Context, id string, res store.JobResult) error
+	Hello(ctx context.Context, environmentID string, rep store.EngineReport) (store.Environment, error)
+	Heartbeat(ctx context.Context, environmentID string, rep store.EngineReport) error
+	ClaimJob(ctx context.Context, environmentID string) (store.Job, error)
+	FinishJob(ctx context.Context, environmentID, id string, res store.JobResult) error
+	AuthenticateAgent(ctx context.Context, rawToken string) (store.AgentAuth, error)
+	EnsureLocalAgent(ctx context.Context, installToken string) (store.AgentAuth, error)
+	BootstrapLocal(ctx context.Context, installToken string, rep store.EngineReport) (store.Environment, error)
 }
 
 // Server is the control plane HTTP API.
@@ -61,6 +67,11 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/v1/logout", s.logout)
 	mux.HandleFunc("GET /api/v1/me", s.requireUser(s.me))
 	mux.HandleFunc("GET /api/v1/docker-environments", s.requireUser(s.listEnvironments))
+	mux.HandleFunc("GET /api/v1/platform-environments", s.requireUser(s.listEnvironments))
+	mux.HandleFunc("POST /api/v1/platform-environments", s.requireUser(s.createEnvironment))
+	mux.HandleFunc("GET /api/v1/platform-environments/{id}", s.requireUser(s.getEnvironment))
+	mux.HandleFunc("DELETE /api/v1/platform-environments/{id}", s.requireUser(s.deleteEnvironment))
+	mux.HandleFunc("POST /api/v1/platform-environments/{id}/delete", s.requireUser(s.deleteEnvironment))
 	mux.HandleFunc("GET /api/v1/applications", s.requireUser(s.listApplications))
 	mux.HandleFunc("POST /api/v1/applications", s.requireUser(s.createApplication))
 	mux.HandleFunc("GET /api/v1/applications/{id}", s.requireUser(s.getApplication))
@@ -107,12 +118,36 @@ func (s *Server) userFromRequest(r *http.Request) (store.User, error) {
 	return s.backend.UserBySession(r.Context(), cookie.Value)
 }
 
-func (s *Server) requireAgent(w http.ResponseWriter, r *http.Request) bool {
-	if bearerOK(r.Header.Get("Authorization"), s.agentToken) {
-		return true
+func bearerToken(header string) string {
+	const prefix = "Bearer "
+	if len(header) <= len(prefix) || header[:len(prefix)] != prefix {
+		return ""
+	}
+	return header[len(prefix):]
+}
+
+func (s *Server) agentAuth(w http.ResponseWriter, r *http.Request) (store.AgentAuth, bool) {
+	token := bearerToken(r.Header.Get("Authorization"))
+	if token == "" {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Agent の認証に失敗しました", "code": "unauthorized"})
+		return store.AgentAuth{}, false
+	}
+	auth, err := s.backend.AuthenticateAgent(r.Context(), token)
+	if err == nil {
+		return auth, true
+	}
+	if errors.Is(err, store.ErrNotFound) && bearerOK(r.Header.Get("Authorization"), s.agentToken) {
+		auth, err = s.backend.EnsureLocalAgent(r.Context(), token)
+		if err == nil {
+			return auth, true
+		}
+	}
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		s.writeErr(w, r, err, "/apps")
+		return store.AgentAuth{}, false
 	}
 	writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Agent の認証に失敗しました", "code": "unauthorized"})
-	return false
+	return store.AgentAuth{}, false
 }
 
 func (s *Server) writeErr(w http.ResponseWriter, r *http.Request, err error, formPath string) {
@@ -140,6 +175,18 @@ func (s *Server) writeErr(w http.ResponseWriter, r *http.Request, err error, for
 		status = http.StatusConflict
 		code = "job_active"
 		msg = "実行中の処理が終わるまで待ってください"
+	case errors.Is(err, store.ErrNameInUse):
+		status = http.StatusConflict
+		code = "name_in_use"
+		msg = "その名前は使用されています"
+	case errors.Is(err, store.ErrEnvironmentProtected):
+		status = http.StatusConflict
+		code = "environment_protected"
+		msg = "インストール先の Environment は削除できません"
+	case errors.Is(err, store.ErrEnvironmentInUse):
+		status = http.StatusConflict
+		code = "environment_in_use"
+		msg = "アプリケーションが残っている Environment は削除できません"
 	case errors.Is(err, store.ErrNotFound):
 		status = http.StatusNotFound
 		code = "not_found"

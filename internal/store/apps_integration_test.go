@@ -12,10 +12,9 @@ import (
 
 func TestFinishJobObservedState(t *testing.T) {
 	s := openTestStore(t)
-	ctx := context.Background()
 
 	kept := insertRunningDeploy(t, s)
-	if err := s.FinishJob(ctx, kept.jobID, JobResult{
+	if err := finishJob(t, s, kept.jobID, JobResult{
 		Status: "failed",
 		Error:  "build failed",
 		Logs:   "build log",
@@ -31,7 +30,7 @@ func TestFinishJobObservedState(t *testing.T) {
 	}
 
 	missing := insertRunningDeploy(t, s)
-	if err := s.FinishJob(ctx, missing.jobID, JobResult{
+	if err := finishJob(t, s, missing.jobID, JobResult{
 		Status:         "failed",
 		Error:          "start failed",
 		Logs:           "start log",
@@ -59,16 +58,20 @@ func insertRunningDeploy(t *testing.T, s *Store) runningDeploy {
 	appID := id.New()
 	depID := id.New()
 	jobID := id.New()
+	var envID string
+	if err := s.pool.QueryRow(ctx, `SELECT id FROM docker_environments WHERE name='local'`).Scan(&envID); err != nil {
+		envID = reportAgent(t, s, installToken, EngineReport{SwarmState: "inactive"}).ID
+	}
 	var last error
 	for i := 0; i < 8; i++ {
 		port := randomPort()
 		_, last = s.pool.Exec(ctx, `
 			INSERT INTO applications (
 				id, name, repo_url, branch, dockerfile_path, host_port, container_port,
-				desired_state, observed_status, container_id, image_ref
+				desired_state, observed_status, container_id, image_ref, environment_id
 			) VALUES ($1, 'app', 'https://github.com/acme/app', 'main', 'Dockerfile', $2, 8080,
-				'running', 'running', 'old-container', 'old-image')
-		`, appID, port)
+				'running', 'running', 'old-container', 'old-image', $3)
+		`, appID, port, envID)
 		if last == nil {
 			break
 		}
@@ -87,9 +90,9 @@ func insertRunningDeploy(t *testing.T, s *Store) runningDeploy {
 		t.Fatal(err)
 	}
 	if _, err := s.pool.Exec(ctx, `
-		INSERT INTO jobs (id, application_id, deployment_id, type, status, payload, started_at)
-		VALUES ($1, $2, $3, 'deploy', 'running', '{}', now())
-	`, jobID, appID, depID); err != nil {
+		INSERT INTO jobs (id, application_id, deployment_id, type, status, payload, started_at, environment_id)
+		VALUES ($1, $2, $3, 'deploy', 'running', '{}', now(), $4)
+	`, jobID, appID, depID, envID); err != nil {
 		t.Fatal(err)
 	}
 	return runningDeploy{appID: appID, jobID: jobID}

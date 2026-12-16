@@ -187,3 +187,32 @@ func Message(code string) string {
 		return fmt.Sprintf("入力を確認してください (%s)", code)
 	}
 }
+
+// NormalizeEnvironmentName checks a Docker Environment name.
+// The name local is reserved for the install target.
+func NormalizeEnvironmentName(raw string) (string, error) {
+	name := strings.TrimSpace(raw)
+	if name == "local" || !validEnvironmentName(name) {
+		return "", coded("invalid", "名前は1〜64文字の英数字、ピリオド、アンダースコア、ハイフンで指定してください。local は使えません")
+	}
+	return name, nil
+}
+
+func validEnvironmentName(s string) bool {
+	if len(s) < 1 || len(s) > 64 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '_':
+		case c == '.' || c == '-':
+			if i == 0 || i == len(s)-1 {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}

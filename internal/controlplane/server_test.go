@@ -47,14 +47,30 @@ func (stubBackend) GetDeployment(context.Context, string) (store.Deployment, err
 func (stubBackend) Logs(context.Context, string) (store.LogView, error) {
 	return store.LogView{}, store.ErrNotFound
 }
-func (stubBackend) Hello(context.Context, store.EngineReport) (store.Environment, error) {
-	return store.Environment{Name: "local", RuntimeMode: "standalone", Status: "connected"}, nil
+func (stubBackend) GetEnvironment(context.Context, string) (store.Environment, error) {
+	return store.Environment{}, store.ErrNotFound
 }
-func (stubBackend) Heartbeat(context.Context, store.EngineReport) error { return nil }
-func (stubBackend) ClaimJob(context.Context) (store.Job, error) {
+func (stubBackend) CreateEnvironment(context.Context, string) (store.Environment, string, error) {
+	return store.Environment{}, "", store.ErrInvalid
+}
+func (stubBackend) DeleteEnvironment(context.Context, string) error { return store.ErrNotFound }
+func (stubBackend) AuthenticateAgent(context.Context, string) (store.AgentAuth, error) {
+	return store.AgentAuth{}, store.ErrNotFound
+}
+func (stubBackend) EnsureLocalAgent(context.Context, string) (store.AgentAuth, error) {
+	return store.AgentAuth{ID: "agent", EnvironmentID: "env", Name: "local"}, nil
+}
+func (stubBackend) BootstrapLocal(context.Context, string, store.EngineReport) (store.Environment, error) {
+	return store.Environment{ID: "env", Name: "local", RuntimeMode: "standalone", Status: "connected", Fresh: true}, nil
+}
+func (stubBackend) Hello(context.Context, string, store.EngineReport) (store.Environment, error) {
+	return store.Environment{ID: "env", Name: "local", RuntimeMode: "standalone", Status: "connected", Fresh: true}, nil
+}
+func (stubBackend) Heartbeat(context.Context, string, store.EngineReport) error { return nil }
+func (stubBackend) ClaimJob(context.Context, string) (store.Job, error) {
 	return store.Job{}, store.ErrNoJob
 }
-func (stubBackend) FinishJob(context.Context, string, store.JobResult) error { return nil }
+func (stubBackend) FinishJob(context.Context, string, string, store.JobResult) error { return nil }
 
 func TestLoginForm(t *testing.T) {
 	srv := New(loginBackend{}, "agent-secret").Routes()
@@ -472,9 +488,71 @@ func TestDockerEnvironmentsRouteKept(t *testing.T) {
 	req = httptest.NewRequest(http.MethodGet, "/api/v1/platform-environments", nil)
 	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: "ok"})
 	srv.ServeHTTP(rec, req)
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("platform-environments %d", rec.Code)
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != "[]" {
+		t.Fatalf("platform-environments %d %s", rec.Code, rec.Body.String())
 	}
+}
+
+func TestPlatformEnvironmentTokenOnce(t *testing.T) {
+	backend := &environmentBackend{}
+	srv := New(backend, "shared-token").Routes()
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/platform-environments", strings.NewReader(`{"name":"edge"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: "ok"})
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated || backend.createdName != "edge" || !strings.Contains(rec.Body.String(), `"agent_token":"once-token"`) {
+		t.Fatalf("create %d %s", rec.Code, rec.Body.String())
+	}
+
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/platform-environments/env-2", nil)
+	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: "ok"})
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "agent_token") || strings.Contains(rec.Body.String(), "once-token") {
+		t.Fatalf("get %d %s", rec.Code, rec.Body.String())
+	}
+
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/platform-environments/env-2/delete", strings.NewReader(""))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: "ok"})
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/environments" || backend.deleted != "env-2" {
+		t.Fatalf("delete form %d %s %s", rec.Code, rec.Header().Get("Location"), backend.deleted)
+	}
+
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodDelete, "/api/v1/platform-environments/local-id", nil)
+	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: "ok"})
+	srv.ServeHTTP(rec, req)
+	assertCode(t, rec, http.StatusConflict, "environment_protected")
+}
+
+type environmentBackend struct {
+	countingBackend
+	createdName string
+	deleted     string
+}
+
+func (b *environmentBackend) CreateEnvironment(_ context.Context, name string) (store.Environment, string, error) {
+	b.createdName = name
+	return store.Environment{ID: "env-2", Name: name, RuntimeMode: "standalone", Status: "unknown"}, "once-token", nil
+}
+
+func (b *environmentBackend) GetEnvironment(_ context.Context, id string) (store.Environment, error) {
+	if id != "env-2" {
+		return store.Environment{}, store.ErrNotFound
+	}
+	return store.Environment{ID: id, Name: "edge", RuntimeMode: "standalone", Status: "unknown"}, nil
+}
+
+func (b *environmentBackend) DeleteEnvironment(_ context.Context, id string) error {
+	b.deleted = id
+	if id == "local-id" {
+		return store.ErrEnvironmentProtected
+	}
+	return nil
 }
 
 type recordingAgent struct {
@@ -488,24 +566,29 @@ type recordingAgent struct {
 	finishErr  error
 }
 
-func (a *recordingAgent) Hello(_ context.Context, rep store.EngineReport) (store.Environment, error) {
+func (a *recordingAgent) BootstrapLocal(_ context.Context, _ string, rep store.EngineReport) (store.Environment, error) {
 	a.hello = rep
 	return store.Environment{ID: "env", Name: "local", RuntimeMode: "standalone", Status: "connected", Fresh: true}, nil
 }
 
-func (a *recordingAgent) Heartbeat(_ context.Context, rep store.EngineReport) error {
+func (a *recordingAgent) Hello(_ context.Context, environmentID string, rep store.EngineReport) (store.Environment, error) {
+	a.hello = rep
+	return store.Environment{ID: environmentID, Name: "local", RuntimeMode: "standalone", Status: "connected", Fresh: true}, nil
+}
+
+func (a *recordingAgent) Heartbeat(_ context.Context, _ string, rep store.EngineReport) error {
 	a.beat = rep
 	return nil
 }
 
-func (a *recordingAgent) ClaimJob(context.Context) (store.Job, error) {
+func (a *recordingAgent) ClaimJob(context.Context, string) (store.Job, error) {
 	if a.claimErr != nil {
 		return store.Job{}, a.claimErr
 	}
 	return a.job, nil
 }
 
-func (a *recordingAgent) FinishJob(_ context.Context, id string, res store.JobResult) error {
+func (a *recordingAgent) FinishJob(_ context.Context, _, id string, res store.JobResult) error {
 	a.finishedID = id
 	a.finished = res
 	return a.finishErr

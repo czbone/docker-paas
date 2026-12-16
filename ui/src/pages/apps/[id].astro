@@ -10,6 +10,7 @@ import {
   formatTime,
   jobLabel,
   loadJSON,
+  localEnvironment,
   observedLabel,
   type ApplicationDetail,
   type Environment,
@@ -22,7 +23,7 @@ if (me.status === 401 || !me.data) {
   return Astro.redirect("/login");
 }
 const envs = await loadJSON<Environment[]>("/api/v1/docker-environments", Astro.request);
-const env = envs.data?.[0];
+const env = localEnvironment(envs.data);
 const deployAllowed = canDeploy(env);
 const stopAllowed = canStop(env);
 const blocked = deployAllowed && stopAllowed ? "" : environmentLabel(env).detail;

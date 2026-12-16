@@ -35,6 +35,9 @@ func main() {
 	if err := st.EnsureAdmin(ctx, cfg.adminEmail, cfg.adminPassword); err != nil {
 		log.Fatal(err)
 	}
+	if _, err := st.EnsureLocalAgent(ctx, cfg.agentToken); err != nil && !errors.Is(err, store.ErrNotFound) {
+		log.Fatal(err)
+	}
 
 	srv := &http.Server{
 		Addr:              cfg.httpAddr,

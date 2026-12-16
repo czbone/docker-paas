@@ -47,11 +47,11 @@ paths:
           description: ログインが必要
   /api/v1/docker-environments:
     get:
-      summary: Docker Platform Environment の一覧（Stage 1互換エンドポイント）
-      description: この範囲の Environment API。このパスは維持し、削除予定にはしない。/api/v1/platform-environments は追加しない。
+      summary: Docker Platform Environment の一覧（互換エンドポイント）
+      description: GET /api/v1/platform-environments と同じ配列。このパスは維持し、削除予定にはしない。
       responses:
         "200":
-          description: Stage 1 ではローカル Docker だけ
+          description: 登録済みの Environment
           content:
             application/json:
               schema:
@@ -60,6 +60,84 @@ paths:
                   $ref: "#/components/schemas/Environment"
         "401":
           description: ログインが必要
+  /api/v1/platform-environments:
+    get:
+      summary: Docker Platform Environment の一覧
+      responses:
+        "200":
+          description: 登録済みの Environment。agent_token は含めない
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Environment"
+        "401":
+          description: ログインが必要
+    post:
+      summary: Docker Platform Environment を登録する
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EnvironmentCreate"
+      responses:
+        "201":
+          description: 登録した。agent_token はこの応答だけに含める
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EnvironmentCreated"
+        "400":
+          description: 名前が不正
+        "401":
+          description: ログインが必要
+        "409":
+          description: 名前が使用されている
+  /api/v1/platform-environments/{id}:
+    get:
+      summary: Docker Platform Environment の詳細
+      parameters:
+        - $ref: "#/components/parameters/EnvironmentId"
+      responses:
+        "200":
+          description: Environment。agent_token は含めない
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Environment"
+        "401":
+          description: ログインが必要
+        "404":
+          description: 見つからない
+    delete:
+      summary: Docker Platform Environment の登録を解除する
+      parameters:
+        - $ref: "#/components/parameters/EnvironmentId"
+      responses:
+        "204":
+          description: 登録を解除した。対象 Docker のコンテナは消さない
+        "401":
+          description: ログインが必要
+        "404":
+          description: 見つからない
+        "409":
+          description: local、またはアプリケーションか Job が残っている
+  /api/v1/platform-environments/{id}/delete:
+    post:
+      summary: フォームから Docker Platform Environment の登録を解除する
+      parameters:
+        - $ref: "#/components/parameters/EnvironmentId"
+      responses:
+        "303":
+          description: フォームのとき /environments へ移動する
+        "401":
+          description: ログインが必要
+        "404":
+          description: 見つからない
+        "409":
+          description: local、またはアプリケーションか Job が残っている
   /api/v1/applications:
     get:
       summary: アプリケーション一覧
@@ -282,6 +360,12 @@ components:
       required: true
       schema:
         type: string
+    EnvironmentId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
   schemas:
     Login:
       type: object
@@ -311,7 +395,7 @@ components:
         status:
           type: string
           enum: [connected, mode_mismatch, unknown]
-          description: Hello または Heartbeat の時点の検出結果。30 秒を過ぎても保存値は変わらない
+          description: Hello または Heartbeat の時点の検出結果。登録直後は unknown。30 秒を過ぎても保存値は変わらない
         detected_mode:
           type: string
         engine_version:
@@ -336,6 +420,21 @@ components:
               type: boolean
             stop:
               type: boolean
+    EnvironmentCreate:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+    EnvironmentCreated:
+      type: object
+      properties:
+        environment:
+          $ref: "#/components/schemas/Environment"
+        agent_token:
+          type: string
+          description: 登録の成功応答だけに含める。再表示しない
     ApplicationCreate:
       type: object
       required: [name, repo_url, host_port, container_port]

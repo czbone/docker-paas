@@ -111,7 +111,7 @@ func TestHostPortReserved(t *testing.T) {
 	}
 
 	deployed := mustClaim(t, s)
-	if err := s.FinishJob(ctx, deployed.ID, JobResult{Status: "succeeded", ContainerID: "cid", ImageRef: "img"}); err != nil {
+	if err := finishJob(t, s, deployed.ID, JobResult{Status: "succeeded", ContainerID: "cid", ImageRef: "img"}); err != nil {
 		t.Fatal(err)
 	}
 	stopped, err := s.StopApplication(ctx, app.ID)
@@ -122,7 +122,7 @@ func TestHostPortReserved(t *testing.T) {
 	if claimedStop.ID != stopped.ID {
 		t.Fatalf("claimed %s want %s", claimedStop.ID, stopped.ID)
 	}
-	if err := s.FinishJob(ctx, claimedStop.ID, JobResult{Status: "succeeded"}); err != nil {
+	if err := finishJob(t, s, claimedStop.ID, JobResult{Status: "succeeded"}); err != nil {
 		t.Fatal(err)
 	}
 	_, _, _, err = s.CreateApplication(ctx, AppInput{
@@ -168,7 +168,7 @@ func TestJobActiveRejectsDeployAndStop(t *testing.T) {
 		t.Fatalf("stop running: %v", err)
 	}
 
-	if err := s.FinishJob(ctx, claimed.ID, JobResult{Status: "succeeded", ContainerID: "cid", ImageRef: "img"}); err != nil {
+	if err := finishJob(t, s, claimed.ID, JobResult{Status: "succeeded", ContainerID: "cid", ImageRef: "img"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, _, err := s.Redeploy(ctx, app.ID); err != nil {
@@ -192,7 +192,7 @@ func TestClaimJobOnce(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			job, err := s.ClaimJob(context.Background())
+			job, err := s.ClaimJob(context.Background(), localEnvironmentID(t, s))
 			if err != nil {
 				errs <- err
 				return
@@ -220,7 +220,7 @@ func TestClaimJobOnce(t *testing.T) {
 	if len(seen) != 2 {
 		t.Fatalf("claimed %d", len(seen))
 	}
-	if _, err := s.ClaimJob(context.Background()); !errors.Is(err, ErrNoJob) {
+	if _, err := s.ClaimJob(context.Background(), localEnvironmentID(t, s)); !errors.Is(err, ErrNoJob) {
 		t.Fatalf("third claim: %v", err)
 	}
 }
@@ -235,7 +235,7 @@ func TestFinishJobRejectsQueued(t *testing.T) {
 	if err := s.pool.QueryRow(ctx, `SELECT id FROM jobs WHERE application_id=$1`, app.ID).Scan(&jobID); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.FinishJob(ctx, jobID, JobResult{Status: "failed", Error: "too soon"}); !errors.Is(err, ErrInvalid) {
+	if err := finishJob(t, s, jobID, JobResult{Status: "failed", Error: "too soon"}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("finish queued: %v", err)
 	}
 	var status string
@@ -258,10 +258,10 @@ func TestFinishJobIsIdempotent(t *testing.T) {
 	connectStandalone(t, s)
 	app := mustCreate(t, s)
 	job := mustClaim(t, s)
-	if err := s.FinishJob(ctx, job.ID, JobResult{Status: "failed", Error: "first", Logs: "log-a"}); err != nil {
+	if err := finishJob(t, s, job.ID, JobResult{Status: "failed", Error: "first", Logs: "log-a"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.FinishJob(ctx, job.ID, JobResult{Status: "succeeded", Error: "second", Logs: "log-b", ContainerID: "new", ImageRef: "new-image"}); err != nil {
+	if err := finishJob(t, s, job.ID, JobResult{Status: "succeeded", Error: "second", Logs: "log-b", ContainerID: "new", ImageRef: "new-image"}); err != nil {
 		t.Fatal(err)
 	}
 	var status, errText string
@@ -286,7 +286,7 @@ func TestFinishJobTruncates(t *testing.T) {
 	job := mustClaim(t, s)
 	errText := strings.Repeat("e", 4001)
 	logs := strings.Repeat("あ", 16001)
-	if err := s.FinishJob(ctx, job.ID, JobResult{Status: "failed", Error: errText, Logs: logs}); err != nil {
+	if err := finishJob(t, s, job.ID, JobResult{Status: "failed", Error: errText, Logs: logs}); err != nil {
 		t.Fatal(err)
 	}
 	var storedErr string
@@ -314,7 +314,7 @@ func TestReapTimedOutJob(t *testing.T) {
 	if _, err := s.pool.Exec(ctx, `UPDATE jobs SET started_at = now() - interval '29 minutes' WHERE id=$1`, recent.jobID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.ClaimJob(ctx); !errors.Is(err, ErrNoJob) {
+	if _, err := s.ClaimJob(ctx, localEnvironmentID(t, s)); !errors.Is(err, ErrNoJob) {
 		t.Fatalf("claim: %v", err)
 	}
 
@@ -348,7 +348,7 @@ func TestStopChangesStateOnSuccess(t *testing.T) {
 	connectStandalone(t, s)
 	app := mustCreate(t, s)
 	deployed := mustClaim(t, s)
-	if err := s.FinishJob(ctx, deployed.ID, JobResult{Status: "succeeded", ContainerID: "cid", ImageRef: "img", Logs: "up"}); err != nil {
+	if err := finishJob(t, s, deployed.ID, JobResult{Status: "succeeded", ContainerID: "cid", ImageRef: "img", Logs: "up"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -364,7 +364,7 @@ func TestStopChangesStateOnSuccess(t *testing.T) {
 	if claimedStop.ID != stopped.ID {
 		t.Fatalf("claimed %s want %s", claimedStop.ID, stopped.ID)
 	}
-	if err := s.FinishJob(ctx, claimedStop.ID, JobResult{Status: "failed", Error: "owner mismatch"}); err != nil {
+	if err := finishJob(t, s, claimedStop.ID, JobResult{Status: "failed", Error: "owner mismatch"}); err != nil {
 		t.Fatal(err)
 	}
 	got = mustApplication(t, s, app.ID)
@@ -380,7 +380,7 @@ func TestStopChangesStateOnSuccess(t *testing.T) {
 	if claimedStop.ID != stopped.ID {
 		t.Fatalf("claimed %s want %s", claimedStop.ID, stopped.ID)
 	}
-	if err := s.FinishJob(ctx, claimedStop.ID, JobResult{Status: "succeeded", Logs: "gone"}); err != nil {
+	if err := finishJob(t, s, claimedStop.ID, JobResult{Status: "succeeded", Logs: "gone"}); err != nil {
 		t.Fatal(err)
 	}
 	got = mustApplication(t, s, app.ID)
@@ -411,7 +411,7 @@ func TestEnvironmentTransitions(t *testing.T) {
 		t.Fatalf("%+v", env)
 	}
 
-	if err := s.Heartbeat(ctx, EngineReport{EngineVersion: "27.0.0", SwarmState: " Active "}); err != nil {
+	if err := s.Heartbeat(ctx, env.ID, EngineReport{EngineVersion: "27.0.0", SwarmState: " Active "}); err != nil {
 		t.Fatal(err)
 	}
 	env = mustEnvironment(t, s)
@@ -422,7 +422,7 @@ func TestEnvironmentTransitions(t *testing.T) {
 		t.Fatalf("mismatch: %v", err)
 	}
 
-	if err := s.Heartbeat(ctx, EngineReport{SwarmState: "weird"}); err != nil {
+	if err := s.Heartbeat(ctx, env.ID, EngineReport{SwarmState: "weird"}); err != nil {
 		t.Fatal(err)
 	}
 	env = mustEnvironment(t, s)
@@ -453,14 +453,14 @@ func TestHeartbeatObservations(t *testing.T) {
 	s := openTestStore(t)
 	ctx := context.Background()
 	isolateApplications(t, s)
-	connectStandalone(t, s)
+	env := connectStandalone(t, s)
 	app := mustCreate(t, s)
 	deployed := mustClaim(t, s)
-	if err := s.FinishJob(ctx, deployed.ID, JobResult{Status: "succeeded", ContainerID: "cid", ImageRef: "img", Logs: "started"}); err != nil {
+	if err := finishJob(t, s, deployed.ID, JobResult{Status: "succeeded", ContainerID: "cid", ImageRef: "img", Logs: "started"}); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := s.Heartbeat(ctx, EngineReport{SwarmState: "inactive"}); err != nil {
+	if err := s.Heartbeat(ctx, env.ID, EngineReport{SwarmState: "inactive"}); err != nil {
 		t.Fatal(err)
 	}
 	got := mustApplication(t, s, app.ID)
@@ -469,7 +469,7 @@ func TestHeartbeatObservations(t *testing.T) {
 	}
 
 	empty := []ContainerObservation{}
-	if err := s.Heartbeat(ctx, EngineReport{SwarmState: "inactive", Containers: &empty}); err != nil {
+	if err := s.Heartbeat(ctx, env.ID, EngineReport{SwarmState: "inactive", Containers: &empty}); err != nil {
 		t.Fatal(err)
 	}
 	got = mustApplication(t, s, app.ID)
@@ -481,7 +481,7 @@ func TestHeartbeatObservations(t *testing.T) {
 	if _, err := s.pool.Exec(ctx, `UPDATE applications SET observed_status='running', container_id='keep' WHERE id=$1`, busy.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Heartbeat(ctx, EngineReport{SwarmState: "inactive", Containers: &empty}); err != nil {
+	if err := s.Heartbeat(ctx, env.ID, EngineReport{SwarmState: "inactive", Containers: &empty}); err != nil {
 		t.Fatal(err)
 	}
 	got = mustApplication(t, s, busy.ID)
@@ -507,10 +507,7 @@ func TestMigrateKeepsRows(t *testing.T) {
 
 func connectStandalone(t *testing.T, s *Store) Environment {
 	t.Helper()
-	env, err := s.Hello(context.Background(), EngineReport{EngineVersion: "27.0.0", SwarmState: "inactive"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	env := reportAgent(t, s, installToken, EngineReport{EngineVersion: "27.0.0", SwarmState: "inactive"})
 	if env.Name != "local" || env.RuntimeMode != "standalone" || env.Status != "connected" || env.DetectedMode != "standalone" || !env.Fresh {
 		t.Fatalf("%+v", env)
 	}
@@ -554,7 +551,7 @@ func mustCreate(t *testing.T, s *Store) Application {
 
 func mustClaim(t *testing.T, s *Store) Job {
 	t.Helper()
-	job, err := s.ClaimJob(context.Background())
+	job, err := s.ClaimJob(context.Background(), localEnvironmentID(t, s))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -583,12 +580,49 @@ func isolateApplications(t *testing.T, s *Store) {
 func deleteEnvironment(t *testing.T, s *Store) {
 	t.Helper()
 	ctx := context.Background()
-	if _, err := s.pool.Exec(ctx, `DELETE FROM agents`); err != nil {
+	if _, err := s.pool.Exec(ctx, `DELETE FROM applications`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.pool.Exec(ctx, `DELETE FROM docker_environments`); err != nil {
 		t.Fatal(err)
 	}
+}
+
+const installToken = "test-install-token"
+
+func reportAgent(t *testing.T, s *Store, token string, rep EngineReport) Environment {
+	t.Helper()
+	ctx := context.Background()
+	auth, err := s.AuthenticateAgent(ctx, token)
+	if errors.Is(err, ErrNotFound) {
+		env, bootstrapErr := s.BootstrapLocal(ctx, token, rep)
+		if bootstrapErr != nil {
+			t.Fatal(bootstrapErr)
+		}
+		return env
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	env, err := s.Hello(ctx, auth.EnvironmentID, rep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return env
+}
+
+func localEnvironmentID(t *testing.T, s *Store) string {
+	t.Helper()
+	var id string
+	if err := s.pool.QueryRow(context.Background(), `SELECT id FROM docker_environments WHERE name='local'`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func finishJob(t *testing.T, s *Store, jobID string, res JobResult) error {
+	t.Helper()
+	return s.FinishJob(context.Background(), localEnvironmentID(t, s), jobID, res)
 }
 
 func clearUsers(t *testing.T, s *Store) {

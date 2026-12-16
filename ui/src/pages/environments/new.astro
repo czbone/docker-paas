@@ -1,0 +1,33 @@
+---
+import Base from "../../layouts/Base.astro";
+import { errorMessage, loadJSON, type User } from "../../lib/cp";
+
+const me = await loadJSON<User>("/api/v1/me", Astro.request);
+if (me.status === 401 || !me.data) {
+  return Astro.redirect("/login");
+}
+const message = errorMessage(Astro.url.searchParams.get("error"));
+const name = Astro.url.searchParams.get("name") ?? "";
+---
+
+<Base title="Environment を登録" email={me.data.email}>
+  <div class="page-head">
+    <div>
+      <h1>Environment を登録</h1>
+      <p class="lede">登録すると Agent トークンを一度だけ表示します。この Environment へはアプリケーションを配置しません。</p>
+    </div>
+  </div>
+  {message && <p class="callout bad">{message}</p>}
+  <form class="panel" method="post" action="/environments/create">
+    <div class="form-grid">
+      <label class="wide">
+        名前
+        <input name="name" required maxlength="64" placeholder="edge" value={name} />
+      </label>
+    </div>
+    <div class="actions">
+      <button type="submit">登録してトークンを表示</button>
+      <a class="button secondary" href="/environments">戻る</a>
+    </div>
+  </form>
+</Base>

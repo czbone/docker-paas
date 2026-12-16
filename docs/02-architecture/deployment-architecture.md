@@ -1,7 +1,7 @@
 # 導入構成
 
 - ステータス: 確定
-- 更新日: 2026-12-09
+- 更新日: 2026-12-16
 
 サーバーへの導入と手元での起動手順は [stage-1-install-and-run.md](../stage-1-install-and-run.md) です。
 
@@ -31,7 +31,7 @@ Docker と Compose プラグインがあるマシンでは、`deploy/env.example
 | 変数 | 役割 |
 |---|---|
 | `DATABASE_URL` | Control Plane の PostgreSQL 接続 |
-| `AGENT_TOKEN` | Control Plane と Agent で共有するトークン |
+| `AGENT_TOKEN` | インストール先 `local` の Agent トークン。Control Plane はハッシュの埋め戻しと、`local` が無いときの作成に使う |
 | `ADMIN_EMAIL` | 初期管理者のメール。既定は `admin@localhost` |
 | `ADMIN_INITIAL_PASSWORD` | 利用者がいないときの初期パスワード |
 | `HTTP_ADDR` | Control Plane の待受。Compose 内では `:8080` |

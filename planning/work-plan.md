@@ -93,12 +93,14 @@
 
 目的は、独立したDocker環境を安全に登録・監視できるようにすることです。
 
+確定した範囲は、[Docker Environment](../docs/03-specifications/docker-environment.md) です。Swarm の Service、Stack、Node、Task の閲覧は対象外です。追加 Environment へのアプリケーション配置は Phase 4 です。
+
 ### 作業
 
 - 複数Docker Platform Environmentの登録、削除、参照を確定仕様に基づいて実装する。
 - Agentごとの接続状態、最終接続時刻、Runtime ModeをEnvironment単位で管理する。
 - Docker EngineのSwarm状態を検出し、StandaloneかSwarmか`unknown`かを記録する。
-- Swarm環境は初期フェーズでService、Stack、Node、Taskの閲覧のみを実装するか、対象外として明示する。
+- Swarm の Service、Stack、Node、Task の閲覧は対象外とする。検出結果の記録と、standalone 以外のデプロイ拒否だけを行う。
 - あるEnvironmentの障害が他のEnvironmentの操作へ波及しないことを確認する。
 - 同一アプリケーションとEnvironmentの排他、Job履歴、状態同期を分離する。
 

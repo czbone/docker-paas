@@ -10,14 +10,17 @@ import (
 )
 
 var (
-	ErrNotFound     = errors.New("not found")
-	ErrCredentials  = errors.New("credentials")
-	ErrAgentOffline = errors.New("agent offline")
-	ErrModeMismatch = errors.New("mode mismatch")
-	ErrPortInUse    = errors.New("port in use")
-	ErrJobActive    = errors.New("job active")
-	ErrNoJob        = errors.New("no job")
-	ErrInvalid      = errors.New("invalid")
+	ErrNotFound             = errors.New("not found")
+	ErrCredentials          = errors.New("credentials")
+	ErrAgentOffline         = errors.New("agent offline")
+	ErrModeMismatch         = errors.New("mode mismatch")
+	ErrPortInUse            = errors.New("port in use")
+	ErrJobActive            = errors.New("job active")
+	ErrNoJob                = errors.New("no job")
+	ErrInvalid              = errors.New("invalid")
+	ErrNameInUse            = errors.New("name in use")
+	ErrEnvironmentProtected = errors.New("environment protected")
+	ErrEnvironmentInUse     = errors.New("environment in use")
 )
 
 // User is an administrator.
@@ -26,7 +29,7 @@ type User struct {
 	Email string `json:"email"`
 }
 
-// Environment is the single local Docker engine in this stage.
+// Environment is one Docker engine registered with the control plane.
 type Environment struct {
 	ID            string             `json:"id"`
 	Name          string             `json:"name"`
@@ -113,6 +116,13 @@ type ContainerObservation struct {
 	Status        string `json:"status"`
 	Logs          string `json:"logs"`
 	ApplicationID string `json:"application_id"`
+}
+
+// AgentAuth is the agent selected by a bearer token.
+type AgentAuth struct {
+	ID            string
+	EnvironmentID string
+	Name          string
 }
 
 // EngineReport is Docker information from the agent.

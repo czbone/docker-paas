@@ -1,11 +1,11 @@
 # Runtime Adapter
 
 - ステータス: 確定
-- 更新日: 2026-12-15
+- 更新日: 2026-12-16
 
 Docker Engine API を呼ぶのは Agent だけです。Control Plane は Docker を呼ばず、保存済みの Environment から Capability を計算して、デプロイと停止を受け付けるかを決めます。
 
-この確定範囲の操作は、単一コンテナだけです。Compose、Swarm の Service、Task、Stack、Node は扱いません。複数の Environment、表の改名、`/api/v1/platform-environments`、Agent ごとの資格情報、アプリケーションや Job と Environment の関連は追加しません。スキーマ変更はありません。
+この確定範囲の操作は、単一コンテナだけです。Compose、Swarm の Service、Task、Stack、Node は扱いません。表名 `docker_environments` は維持します。アプリケーションの配置先は `local` だけです。
 
 ## 操作の区分
 
@@ -15,7 +15,7 @@ Docker Engine API を呼ぶのは Agent だけです。Control Plane は Docker 
 - 管理対象コンテナの一覧
 - コンテナログの取得
 
-Hello と Heartbeat は、検出結果が `standalone` でなくても読み取りを行います。検出には Docker 情報が必要です。一覧があるときの Observed State の更新は、[Docker Environment](docker-environment.md) のままです。
+Hello と Heartbeat は、検出結果が `standalone` でなくても読み取りを行います。検出には Docker 情報が必要です。一覧があるときの Observed State の更新は、その Agent の Environment に紐づくアプリケーションだけです。規則は [Docker Environment](docker-environment.md) です。
 
 Standalone の変更は、次です。
 
@@ -55,4 +55,4 @@ Capability は保存しません。`deploy` と `stop` は、同じ判定の結�
 
 作成と再デプロイは `deploy`、停止は `stop` を見ます。管理 UI はこの値でボタンを無効にし、未接続、実行方式の不一致、未確認の理由を表示します。API は画面とは別に、同じ判定で拒否します。
 
-`GET /api/v1/docker-environments` の各要素は、`capabilities.deploy` と `capabilities.stop` を含みます。
+`GET /api/v1/docker-environments` と `GET /api/v1/platform-environments` の各要素は、`capabilities.deploy` と `capabilities.stop` を含みます。

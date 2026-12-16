@@ -28,7 +28,8 @@ func (s *Store) CreateApplication(ctx context.Context, in AppInput) (Application
 	if err := s.reap(ctx, tx); err != nil {
 		return Application{}, Deployment{}, Job{}, err
 	}
-	if err := s.gate(ctx, tx); err != nil {
+	envID, err := s.gateLocal(ctx, tx)
+	if err != nil {
 		return Application{}, Deployment{}, Job{}, err
 	}
 	appID := newID()
@@ -39,9 +40,9 @@ func (s *Store) CreateApplication(ctx context.Context, in AppInput) (Application
 	}
 	_, err = tx.Exec(ctx, `
 		INSERT INTO applications (
-			id, name, repo_url, branch, dockerfile_path, host_port, container_port, desired_state
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, 'running')
-	`, appID, normalized.Name, normalized.RepoURL, normalized.Branch, normalized.DockerfilePath, normalized.HostPort, normalized.ContainerPort)
+			id, name, repo_url, branch, dockerfile_path, host_port, container_port, desired_state, environment_id
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, 'running', $8)
+	`, appID, normalized.Name, normalized.RepoURL, normalized.Branch, normalized.DockerfilePath, normalized.HostPort, normalized.ContainerPort, envID)
 	if isPortConflict(err) {
 		return Application{}, Deployment{}, Job{}, ErrPortInUse
 	}
@@ -65,7 +66,7 @@ func (s *Store) CreateApplication(ctx context.Context, in AppInput) (Application
 		return Application{}, Deployment{}, Job{}, err
 	}
 	jobID := newID()
-	if err := insertJob(ctx, tx, jobID, appID, &depID, "deploy", payload); err != nil {
+	if err := insertJob(ctx, tx, jobID, appID, envID, &depID, "deploy", payload); err != nil {
 		return Application{}, Deployment{}, Job{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -87,18 +88,22 @@ func (s *Store) Redeploy(ctx context.Context, appID string) (Application, Deploy
 	if err := s.reap(ctx, tx); err != nil {
 		return Application{}, Deployment{}, Job{}, err
 	}
-	if err := s.gate(ctx, tx); err != nil {
+	if err := lockSingleton(ctx, tx); err != nil {
 		return Application{}, Deployment{}, Job{}, err
 	}
 	var in AppInput
+	var envID string
 	err = tx.QueryRow(ctx, `
-		SELECT name, repo_url, branch, dockerfile_path, host_port, container_port
+		SELECT name, repo_url, branch, dockerfile_path, host_port, container_port, environment_id
 		FROM applications WHERE id=$1 FOR UPDATE
-	`, appID).Scan(&in.Name, &in.RepoURL, &in.Branch, &in.DockerfilePath, &in.HostPort, &in.ContainerPort)
+	`, appID).Scan(&in.Name, &in.RepoURL, &in.Branch, &in.DockerfilePath, &in.HostPort, &in.ContainerPort, &envID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Application{}, Deployment{}, Job{}, ErrNotFound
 	}
 	if err != nil {
+		return Application{}, Deployment{}, Job{}, err
+	}
+	if err := gateCapabilities(ctx, tx, envID); err != nil {
 		return Application{}, Deployment{}, Job{}, err
 	}
 	if err := rejectActiveJob(ctx, tx, appID); err != nil {
@@ -129,7 +134,7 @@ func (s *Store) Redeploy(ctx context.Context, appID string) (Application, Deploy
 		return Application{}, Deployment{}, Job{}, err
 	}
 	jobID := newID()
-	if err := insertJob(ctx, tx, jobID, appID, &depID, "deploy", payload); err != nil {
+	if err := insertJob(ctx, tx, jobID, appID, envID, &depID, "deploy", payload); err != nil {
 		return Application{}, Deployment{}, Job{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -151,15 +156,18 @@ func (s *Store) StopApplication(ctx context.Context, appID string) (Job, error) 
 	if err := s.reap(ctx, tx); err != nil {
 		return Job{}, err
 	}
-	if err := s.gate(ctx, tx); err != nil {
+	if err := lockSingleton(ctx, tx); err != nil {
 		return Job{}, err
 	}
-	var exists bool
-	err = tx.QueryRow(ctx, `SELECT true FROM applications WHERE id=$1 FOR UPDATE`, appID).Scan(&exists)
+	var envID string
+	err = tx.QueryRow(ctx, `SELECT environment_id FROM applications WHERE id=$1 FOR UPDATE`, appID).Scan(&envID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Job{}, ErrNotFound
 	}
 	if err != nil {
+		return Job{}, err
+	}
+	if err := gateCapabilities(ctx, tx, envID); err != nil {
 		return Job{}, err
 	}
 	if err := rejectActiveJob(ctx, tx, appID); err != nil {
@@ -174,7 +182,7 @@ func (s *Store) StopApplication(ctx context.Context, appID string) (Job, error) 
 		return Job{}, err
 	}
 	jobID := newID()
-	if err := insertJob(ctx, tx, jobID, appID, nil, "stop", payload); err != nil {
+	if err := insertJob(ctx, tx, jobID, appID, envID, nil, "stop", payload); err != nil {
 		return Job{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -249,20 +257,26 @@ func (s *Store) Logs(ctx context.Context, appID string) (LogView, error) {
 	}, nil
 }
 
-// ClaimJob marks the oldest queued job as running.
-func (s *Store) ClaimJob(ctx context.Context) (Job, error) {
+// ClaimJob marks the oldest queued job for one environment as running.
+func (s *Store) ClaimJob(ctx context.Context, environmentID string) (Job, error) {
+	if !validID(environmentID) {
+		return Job{}, ErrNoJob
+	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return Job{}, err
 	}
 	defer tx.Rollback(ctx)
+	if err := lockSingleton(ctx, tx); err != nil {
+		return Job{}, err
+	}
 	if err := s.reap(ctx, tx); err != nil {
 		return Job{}, err
 	}
 	row := tx.QueryRow(ctx, `
 		WITH next AS (
 			SELECT id FROM jobs
-			WHERE status = 'queued'
+			WHERE status = 'queued' AND environment_id = $1
 			ORDER BY created_at
 			FOR UPDATE SKIP LOCKED
 			LIMIT 1
@@ -272,7 +286,7 @@ func (s *Store) ClaimJob(ctx context.Context) (Job, error) {
 		FROM next
 		WHERE j.id = next.id
 		RETURNING j.id, j.application_id, j.deployment_id, j.type, j.status, j.payload, j.error, j.created_at, j.started_at, j.finished_at
-	`)
+	`, environmentID)
 	job, err := scanJob(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		if err := tx.Commit(ctx); err != nil {
@@ -295,11 +309,12 @@ func (s *Store) ClaimJob(ctx context.Context) (Job, error) {
 }
 
 // FinishJob records a terminal result. Repeating a finished job succeeds without changing it.
-func (s *Store) FinishJob(ctx context.Context, jobID string, res JobResult) error {
+// A job owned by another environment is not found.
+func (s *Store) FinishJob(ctx context.Context, environmentID, jobID string, res JobResult) error {
 	if res.Status != "succeeded" && res.Status != "failed" {
 		return ErrInvalid
 	}
-	if !validID(jobID) {
+	if !validID(jobID) || !validID(environmentID) {
 		return ErrNotFound
 	}
 	tx, err := s.pool.Begin(ctx)
@@ -307,15 +322,18 @@ func (s *Store) FinishJob(ctx context.Context, jobID string, res JobResult) erro
 		return err
 	}
 	defer tx.Rollback(ctx)
-	var status, appID, jobType string
+	var status, appID, jobType, ownerID string
 	var depID *string
-	err = tx.QueryRow(ctx, `SELECT status, application_id, deployment_id, type FROM jobs WHERE id=$1 FOR UPDATE`, jobID).
-		Scan(&status, &appID, &depID, &jobType)
+	err = tx.QueryRow(ctx, `SELECT status, application_id, deployment_id, type, environment_id FROM jobs WHERE id=$1 FOR UPDATE`, jobID).
+		Scan(&status, &appID, &depID, &jobType, &ownerID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
 	if err != nil {
 		return err
+	}
+	if ownerID != environmentID {
+		return ErrNotFound
 	}
 	if status == "succeeded" || status == "failed" {
 		return nil
@@ -389,19 +407,34 @@ func lockSingleton(ctx context.Context, tx pgx.Tx) error {
 	return err
 }
 
-func (s *Store) gate(ctx context.Context, tx pgx.Tx) error {
+func (s *Store) gateLocal(ctx context.Context, tx pgx.Tx) (string, error) {
 	if err := lockSingleton(ctx, tx); err != nil {
-		return err
+		return "", err
 	}
+	var envID string
+	err := tx.QueryRow(ctx, `SELECT id FROM docker_environments WHERE name='local' FOR UPDATE`).Scan(&envID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrAgentOffline
+	}
+	if err != nil {
+		return "", err
+	}
+	if err := gateCapabilities(ctx, tx, envID); err != nil {
+		return "", err
+	}
+	return envID, nil
+}
+
+func gateCapabilities(ctx context.Context, tx pgx.Tx, environmentID string) error {
 	var status, mode, detected string
 	var fresh bool
 	err := tx.QueryRow(ctx, `
 		SELECT status, runtime_mode, detected_mode,
-		       last_seen_at IS NOT NULL AND last_seen_at > now() - ($1 * interval '1 second')
+		       last_seen_at IS NOT NULL AND last_seen_at > now() - ($2 * interval '1 second')
 		FROM docker_environments
-		LIMIT 1
+		WHERE id=$1
 		FOR UPDATE
-	`, runtime.AgentFreshSeconds).Scan(&status, &mode, &detected, &fresh)
+	`, environmentID, runtime.AgentFreshSeconds).Scan(&status, &mode, &detected, &fresh)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrAgentOffline
 	}
@@ -462,11 +495,11 @@ func insertDeployment(ctx context.Context, tx pgx.Tx, depID, appID string, in Ap
 	return err
 }
 
-func insertJob(ctx context.Context, tx pgx.Tx, jobID, appID string, depID *string, jobType string, payload []byte) error {
+func insertJob(ctx context.Context, tx pgx.Tx, jobID, appID, environmentID string, depID *string, jobType string, payload []byte) error {
 	_, err := tx.Exec(ctx, `
-		INSERT INTO jobs (id, application_id, deployment_id, type, status, payload)
-		VALUES ($1, $2, $3, $4, 'queued', $5::jsonb)
-	`, jobID, appID, depID, jobType, string(payload))
+		INSERT INTO jobs (id, application_id, deployment_id, type, status, payload, environment_id)
+		VALUES ($1, $2, $3, $4, 'queued', $5::jsonb, $6)
+	`, jobID, appID, depID, jobType, string(payload), environmentID)
 	return err
 }
 

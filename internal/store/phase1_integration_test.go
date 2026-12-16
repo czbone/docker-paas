@@ -16,15 +16,12 @@ func TestLocalEnvironmentReconnect(t *testing.T) {
 	deleteEnvironment(t, s)
 	t.Cleanup(func() { deleteEnvironment(t, s) })
 
-	env, err := s.Hello(ctx, EngineReport{
+	env := reportAgent(t, s, installToken, EngineReport{
 		EngineVersion: "  " + strings.Repeat("あ", 81),
 		SwarmState:    " Inactive ",
 		SwarmID:       "  " + strings.Repeat("s", 140),
 		Containers:    &[]ContainerObservation{{ApplicationID: "ignored"}},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	if env.Name != "local" || env.RuntimeMode != "standalone" || env.Status != "connected" || env.DetectedMode != "standalone" || !env.Fresh {
 		t.Fatalf("%+v", env)
 	}
@@ -39,10 +36,7 @@ func TestLocalEnvironmentReconnect(t *testing.T) {
 		t.Fatalf("environments %d", environments)
 	}
 
-	again, err := s.Hello(ctx, EngineReport{EngineVersion: "28.0.0", SwarmState: "active", SwarmID: "other-swarm"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	again := reportAgent(t, s, installToken, EngineReport{EngineVersion: "28.0.0", SwarmState: "active", SwarmID: "other-swarm"})
 	if again.ID != env.ID || again.Name != "local" || again.RuntimeMode != "standalone" {
 		t.Fatalf("identity %+v", again)
 	}
@@ -57,10 +51,7 @@ func TestLocalEnvironmentReconnect(t *testing.T) {
 	if _, err := s.pool.Exec(ctx, `DELETE FROM agents`); err != nil {
 		t.Fatal(err)
 	}
-	third, err := s.Hello(ctx, EngineReport{SwarmState: "inactive", SwarmID: "back"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	third := reportAgent(t, s, installToken, EngineReport{SwarmState: "inactive", SwarmID: "back"})
 	if third.ID != env.ID || third.RuntimeMode != "standalone" || third.Status != "connected" || third.SwarmID != "back" {
 		t.Fatalf("%+v", third)
 	}
@@ -72,10 +63,7 @@ func TestLocalEnvironmentReconnect(t *testing.T) {
 	if _, err := s.pool.Exec(ctx, `UPDATE docker_environments SET runtime_mode='swarm' WHERE id=$1`, env.ID); err != nil {
 		t.Fatal(err)
 	}
-	fourth, err := s.Hello(ctx, EngineReport{SwarmState: "inactive", SwarmID: "still"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	fourth := reportAgent(t, s, installToken, EngineReport{SwarmState: "inactive", SwarmID: "still"})
 	if fourth.ID != env.ID || fourth.Name != "local" || fourth.RuntimeMode != "swarm" || fourth.Status != "mode_mismatch" {
 		t.Fatalf("registered mode %+v", fourth)
 	}
@@ -88,12 +76,12 @@ func TestSchemaHasNoExtensionColumns(t *testing.T) {
 	s := openTestStore(t)
 	assertColumns(t, s, "docker_environments",
 		"id", "name", "runtime_mode", "status", "engine_version", "swarm_id", "swarm_state", "detected_mode", "last_seen_at", "created_at")
-	assertColumns(t, s, "agents", "id", "environment_id", "name", "last_seen_at", "created_at")
+	assertColumns(t, s, "agents", "id", "environment_id", "name", "last_seen_at", "created_at", "token_hash")
 	assertColumns(t, s, "applications",
 		"id", "name", "repo_url", "branch", "dockerfile_path", "host_port", "container_port",
-		"desired_state", "observed_status", "container_id", "image_ref", "log_tail", "observed_at", "created_at", "updated_at")
+		"desired_state", "observed_status", "container_id", "image_ref", "log_tail", "observed_at", "created_at", "updated_at", "environment_id")
 	assertColumns(t, s, "jobs",
-		"id", "application_id", "deployment_id", "type", "status", "payload", "result", "error", "created_at", "started_at", "finished_at")
+		"id", "application_id", "deployment_id", "type", "status", "payload", "result", "error", "created_at", "started_at", "finished_at", "environment_id")
 	var absent bool
 	if err := s.pool.QueryRow(context.Background(), `SELECT to_regclass('public.platform_environments') IS NULL`).Scan(&absent); err != nil {
 		t.Fatal(err)
@@ -105,7 +93,7 @@ func TestSchemaHasNoExtensionColumns(t *testing.T) {
 	if err := s.pool.QueryRow(context.Background(), `SELECT coalesce(string_agg(version, ',' ORDER BY version), '') FROM schema_migrations`).Scan(&versions); err != nil {
 		t.Fatal(err)
 	}
-	if versions != "001_init.sql" {
+	if versions != "001_init.sql,002_environment_scope.sql" {
 		t.Fatalf("applied %q", versions)
 	}
 }
@@ -133,7 +121,7 @@ func TestClaimedJobPayload(t *testing.T) {
 		t.Fatalf("%+v", payload)
 	}
 
-	if err := s.FinishJob(ctx, deployed.ID, JobResult{Status: "succeeded", ContainerID: "cid", ImageRef: "img"}); err != nil {
+	if err := finishJob(t, s, deployed.ID, JobResult{Status: "succeeded", ContainerID: "cid", ImageRef: "img"}); err != nil {
 		t.Fatal(err)
 	}
 	stopped, err := s.StopApplication(ctx, app.ID)

@@ -1,0 +1,33 @@
+---
+import Base from "../../layouts/Base.astro";
+import { loadJSON, type Environment, type User } from "../../lib/cp";
+
+const me = await loadJSON<User>("/api/v1/me", Astro.request);
+if (me.status === 401 || !me.data) {
+  return Astro.redirect("/login");
+}
+const id = Astro.url.searchParams.get("id") ?? "";
+const token = Astro.cookies.get("docker_paas_new_agent_token")?.value ?? "";
+Astro.cookies.delete("docker_paas_new_agent_token", { path: "/environments/created" });
+const env = id ? await loadJSON<Environment>(`/api/v1/platform-environments/${encodeURIComponent(id)}`, Astro.request) : { status: 404, data: null };
+---
+
+<Base title="Agent トークン" email={me.data.email}>
+  <div class="page-head">
+    <div>
+      <h1>{env.data?.name ?? "Environment"} の Agent トークン</h1>
+      <p class="lede">この値は再表示しません。Agent の AGENT_TOKEN に設定してください。</p>
+    </div>
+  </div>
+  {token ? (
+    <section class="panel">
+      <p class="token">{token}</p>
+    </section>
+  ) : (
+    <p class="callout">トークンは登録した直後のこの画面だけで表示します。失った場合は、この Environment を削除して登録し直してください。</p>
+  )}
+  <div class="actions">
+    {env.data && <a class="button" href={`/environments/${env.data.id}`}>Environment を見る</a>}
+    <a class="button secondary" href="/environments">一覧へ戻る</a>
+  </div>
+</Base>

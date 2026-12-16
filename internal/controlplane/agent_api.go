@@ -8,7 +8,19 @@ import (
 )
 
 func (s *Server) agentHello(w http.ResponseWriter, r *http.Request) {
-	if !s.requireAgent(w, r) {
+	token := bearerToken(r.Header.Get("Authorization"))
+	if token == "" {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Agent の認証に失敗しました", "code": "unauthorized"})
+		return
+	}
+	auth, err := s.backend.AuthenticateAgent(r.Context(), token)
+	install := err != nil && errors.Is(err, store.ErrNotFound) && bearerOK(r.Header.Get("Authorization"), s.agentToken)
+	if err != nil && !install {
+		if !errors.Is(err, store.ErrNotFound) {
+			s.writeErr(w, r, err, "/apps")
+			return
+		}
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Agent の認証に失敗しました", "code": "unauthorized"})
 		return
 	}
 	var body struct {
@@ -20,12 +32,22 @@ func (s *Server) agentHello(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, r, err, "/apps")
 		return
 	}
-	env, err := s.backend.Hello(r.Context(), store.EngineReport{
+	report := store.EngineReport{
 		EngineVersion: body.EngineVersion,
 		SwarmState:    body.SwarmState,
 		SwarmID:       body.SwarmID,
-	})
+	}
+	var env store.Environment
+	if install {
+		env, err = s.backend.BootstrapLocal(r.Context(), token, report)
+	} else {
+		env, err = s.backend.Hello(r.Context(), auth.EnvironmentID, report)
+	}
 	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Agent の認証に失敗しました", "code": "unauthorized"})
+			return
+		}
 		s.writeErr(w, r, err, "/apps")
 		return
 	}
@@ -33,7 +55,8 @@ func (s *Server) agentHello(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) agentHeartbeat(w http.ResponseWriter, r *http.Request) {
-	if !s.requireAgent(w, r) {
+	auth, ok := s.agentAuth(w, r)
+	if !ok {
 		return
 	}
 	var body struct {
@@ -46,7 +69,7 @@ func (s *Server) agentHeartbeat(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, r, err, "/apps")
 		return
 	}
-	err := s.backend.Heartbeat(r.Context(), store.EngineReport{
+	err := s.backend.Heartbeat(r.Context(), auth.EnvironmentID, store.EngineReport{
 		EngineVersion: body.EngineVersion,
 		SwarmState:    body.SwarmState,
 		SwarmID:       body.SwarmID,
@@ -60,10 +83,11 @@ func (s *Server) agentHeartbeat(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) agentClaim(w http.ResponseWriter, r *http.Request) {
-	if !s.requireAgent(w, r) {
+	auth, ok := s.agentAuth(w, r)
+	if !ok {
 		return
 	}
-	job, err := s.backend.ClaimJob(r.Context())
+	job, err := s.backend.ClaimJob(r.Context(), auth.EnvironmentID)
 	if errors.Is(err, store.ErrNoJob) {
 		w.WriteHeader(http.StatusNoContent)
 		return
@@ -76,7 +100,8 @@ func (s *Server) agentClaim(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) agentResult(w http.ResponseWriter, r *http.Request) {
-	if !s.requireAgent(w, r) {
+	auth, ok := s.agentAuth(w, r)
+	if !ok {
 		return
 	}
 	var result store.JobResult
@@ -84,7 +109,7 @@ func (s *Server) agentResult(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, r, err, "/apps")
 		return
 	}
-	if err := s.backend.FinishJob(r.Context(), r.PathValue("id"), result); err != nil {
+	if err := s.backend.FinishJob(r.Context(), auth.EnvironmentID, r.PathValue("id"), result); err != nil {
 		s.writeErr(w, r, err, "/apps")
 		return
 	}

@@ -11,13 +11,13 @@ import (
 
 func TestFinishJobValidatesBeforeWrite(t *testing.T) {
 	s := &Store{}
-	if err := s.FinishJob(context.Background(), "not-an-id", JobResult{Status: "succeeded"}); !errors.Is(err, ErrNotFound) {
+	if err := s.FinishJob(context.Background(), "not-an-id", "not-an-id", JobResult{Status: "succeeded"}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("id: %v", err)
 	}
-	if err := s.FinishJob(context.Background(), "not-an-id", JobResult{Status: "running"}); !errors.Is(err, ErrInvalid) {
+	if err := s.FinishJob(context.Background(), "not-an-id", "not-an-id", JobResult{Status: "running"}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("status: %v", err)
 	}
-	if err := s.FinishJob(context.Background(), "not-an-id", JobResult{Status: ""}); !errors.Is(err, ErrInvalid) {
+	if err := s.FinishJob(context.Background(), "not-an-id", "not-an-id", JobResult{Status: ""}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("empty: %v", err)
 	}
 }
@@ -34,7 +34,7 @@ func TestMigrationsStayInitial(t *testing.T) {
 		}
 		names = append(names, entry.Name())
 	}
-	if len(names) != 1 || names[0] != "001_init.sql" {
+	if len(names) != 2 || names[0] != "001_init.sql" || names[1] != "002_environment_scope.sql" {
 		t.Fatalf("migrations %v", names)
 	}
 }
