@@ -1,7 +1,7 @@
 # Job
 
 - ステータス: 確定
-- 更新日: 2026-12-16
+- 更新日: 2026-12-17
 
 Job は PostgreSQL に保存します。Redis などの別キューは使いません。Agent が `GET /api/v1/agent/jobs` で、自分の Environment の 1 件を取得します。取得は `FOR UPDATE SKIP LOCKED` で、同時の取得が同じ行を実行中にしません。
 
@@ -13,11 +13,11 @@ Job は PostgreSQL に保存します。Redis などの別キューは使いま�
 
 ## 排他
 
-同一アプリケーションに `queued` または `running` の Job があるあいだは、次のデプロイ、Rollback、停止を 409 `job_active` で拒否します。失敗または成功のあとは、再デプロイ、Rollback、停止を受け付けます。自動再試行はしません。`unhealthy` では Job を作りません。
+同一アプリケーションに `queued` または `running` の Job があるあいだは、次のデプロイ、Rollback、停止、削除を 409 `job_active` で拒否します。失敗または成功のあとは、再デプロイ、Rollback、停止を受け付けます。自動再試行はしません。`unhealthy` では Job を作りません。
 
 アプリケーションは 1 つの Environment に紐づきます。他の Environment の未接続や実行方式の不一致は、対象 Environment のデプロイ、Rollback、停止を拒否しません。他の Environment の Agent は、その Job を取得しません。
 
-作成、再デプロイ、Rollback、停止、Hello、Heartbeat、Job 取得は、単一のアドバイザリロックを取ります。これは同時更新を直列化するための短いロックです。同じ Environment 内のホストポートの一意制約と合わせ、同じポートの二重作成を拒みます。片方の Environment の障害状態を、他方の拒否理由にはしません。
+作成、再デプロイ、Rollback、停止、削除、Hello、Heartbeat、Job 取得は、単一のアドバイザリロックを取ります。これは同時更新を直列化するための短いロックです。アプリケーションの作成は、このロックの中で既存の名前とホストポートを読んでから挿入します。同じ名前、または同じ Environment の同じホストポートは、挿入の前に拒否します。片方の Environment の障害状態を、他方の拒否理由にはしません。
 
 ## 時間超過
 

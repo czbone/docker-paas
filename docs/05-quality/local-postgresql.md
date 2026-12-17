@@ -1,7 +1,7 @@
 # ローカル PostgreSQL でのテスト
 
 - ステータス: 確定
-- 更新日: 2026-12-16
+- 更新日: 2026-12-17
 
 `internal/store` の統合テストは PostgreSQL を使います。それ以外の `go test ./...` はデータベースなしで実行できます。変数が無いときは、統合テストをスキップして成功扱いにします。
 
@@ -42,7 +42,7 @@ go test ./...
 
 ビルド失敗の結果では、Observed State、コンテナ ID、Image Ref を維持します。コンテナ削除後の起動失敗では、Observed State を `missing`、コンテナ ID を空にし、Image Ref と Desired State は維持します。
 
-ほかに、初期管理者とセッション、ホストポートの予約、Job の排他と取得、30 分超過の失敗記録、停止の成功時だけ Desired State を変えること、Environment の `connected` / `unknown` / `mode_mismatch` / 未接続、ログとエラーの末尾、マイグレーションの再実行を確認します。Hello の再実行では `local` Environment と Agent の識別子を維持し、登録した実行方式は変えません。取得した Job の payload も確認します。複数の Environment では、接続状態、観測、Job の取得が互いを変えず、Agent トークンの平文を保存しないこと、`local` と使用中の削除を拒否することを確認します。表名 `platform_environments` は作りません。
+ほかに、初期管理者とセッション、ホストポートの予約、停止前の削除拒否と停止成功後の記録削除、Job の排他と取得、30 分超過の失敗記録、停止の成功時だけ Desired State を変えること、Environment の `connected` / `unknown` / `mode_mismatch` / 未接続、ログとエラーの末尾、マイグレーションの再実行を確認します。Hello の再実行では `local` Environment と Agent の識別子を維持し、登録した実行方式は変えません。取得した Job の payload も確認します。複数の Environment では、接続状態、観測、Job の取得が互いを変えず、Agent トークンの平文を保存しないこと、`local` と使用中の削除を拒否することを確認します。表名 `platform_environments` は作りません。
 
 ## この手順に含まれないもの
 

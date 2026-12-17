@@ -11,7 +11,6 @@ import (
 	"docker-paas/internal/validate"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // CreateApplication stores the definition and queues the first deploy.
@@ -35,6 +34,9 @@ func (s *Store) CreateApplication(ctx context.Context, in AppInput) (Application
 		return Application{}, Deployment{}, Job{}, err
 	}
 	envID := normalized.EnvironmentID
+	if err := rejectDuplicateApplication(ctx, tx, normalized.Name, envID, normalized.HostPort); err != nil {
+		return Application{}, Deployment{}, Job{}, err
+	}
 	appID := newID()
 	depID := newID()
 	name, err := id.ContainerName(appID)
@@ -46,9 +48,6 @@ func (s *Store) CreateApplication(ctx context.Context, in AppInput) (Application
 			id, name, repo_url, branch, dockerfile_path, host_port, container_port, desired_state, environment_id
 		) VALUES ($1, $2, $3, $4, $5, $6, $7, 'running', $8)
 	`, appID, normalized.Name, normalized.RepoURL, normalized.Branch, normalized.DockerfilePath, normalized.HostPort, normalized.ContainerPort, envID)
-	if isPortConflict(err) {
-		return Application{}, Deployment{}, Job{}, ErrPortInUse
-	}
 	if err != nil {
 		return Application{}, Deployment{}, Job{}, err
 	}
@@ -198,6 +197,43 @@ func (s *Store) StopApplication(ctx context.Context, appID string) (Job, error) 
 		return Job{}, err
 	}
 	return s.getJob(ctx, jobID)
+}
+
+// DeleteApplication removes a stopped application and its history.
+// It does not call Docker, so local images remain on the engine.
+func (s *Store) DeleteApplication(ctx context.Context, appID string) error {
+	if !validID(appID) {
+		return ErrNotFound
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if err := s.reap(ctx, tx); err != nil {
+		return err
+	}
+	if err := lockSingleton(ctx, tx); err != nil {
+		return err
+	}
+	var desired, observed string
+	err = tx.QueryRow(ctx, `SELECT desired_state, observed_status FROM applications WHERE id=$1 FOR UPDATE`, appID).Scan(&desired, &observed)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if desired != "stopped" || observed == "running" {
+		return ErrNotStopped
+	}
+	if err := rejectActiveJob(ctx, tx, appID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM applications WHERE id=$1`, appID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // Rollback queues a start of the newest successful local image that differs from the current one.
@@ -723,7 +759,21 @@ func scanJob(row pgx.Row) (Job, error) {
 	return job, nil
 }
 
-func isPortConflict(err error) bool {
-	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.ConstraintName == "applications_environment_host_port_key"
+func rejectDuplicateApplication(ctx context.Context, tx pgx.Tx, name, environmentID string, hostPort int) error {
+	var nameTaken, portTaken bool
+	err := tx.QueryRow(ctx, `
+		SELECT
+			exists(SELECT 1 FROM applications WHERE name=$1),
+			exists(SELECT 1 FROM applications WHERE environment_id=$2 AND host_port=$3)
+	`, name, environmentID, hostPort).Scan(&nameTaken, &portTaken)
+	if err != nil {
+		return err
+	}
+	if nameTaken {
+		return ErrApplicationNameInUse
+	}
+	if portTaken {
+		return ErrPortInUse
+	}
+	return nil
 }

@@ -1,7 +1,7 @@
 # Docker Environment
 
 - ステータス: 確定
-- 更新日: 2026-12-16
+- 更新日: 2026-12-17
 
 この文書の `Docker Environment` は、共通管理モデル上の `Docker Platform Environment` を表します。`Application Environment`、`Organization`、`Project` はこの確定範囲には含めません。配置は [Deployment Target](deployment-target.md) です。
 
@@ -23,7 +23,7 @@
 
 | 項目 | 扱い |
 |---|---|
-| `name` | 1〜64 文字。英数字と `.` `_` `-`。先頭と末尾の `.` と `-` は拒否する。前後の空白は除く。`local` は拒否する |
+| `name` | 1〜64 文字。英数字と `.` `_` `-`。先頭と末尾の `.` と `-` は拒否する。前後の空白は除く。`local` は拒否する。同じ名前は、挿入の前に既存の行を読んで拒否する |
 
 Agent が報告する値です。
 

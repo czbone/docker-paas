@@ -1,7 +1,7 @@
 # HTTP API
 
 - ステータス: 確定
-- 更新日: 2026-12-16
+- 更新日: 2026-12-17
 
 ブラウザは管理 UI の `/api/v1` を呼びます。管理 UI が Control Plane へ中継します。リクエストと応答のスキーマは [openapi.yaml](../openapi.yaml) です。
 
@@ -28,6 +28,8 @@ JSON の本文は 1 MiB までです。未知のフィールドは拒否し、40
 | 再デプロイ | `POST /api/v1/applications/{id}/deployments` | JSON は 202 と `DeployResponse`。フォームは詳細へ 303 |
 | Rollback | `POST /api/v1/applications/{id}/rollback` | JSON は 202 と `DeployResponse`。フォームは詳細へ 303 |
 | 停止 | `POST /api/v1/applications/{id}/stop` | JSON は 202 と `StopResponse`（`job`）。フォームは詳細へ 303 |
+| 削除 | `DELETE /api/v1/applications/{id}` | JSON は 204 |
+| 同じ削除のフォーム | `POST /api/v1/applications/{id}/delete` | 303 で `/apps` |
 | ログ | `GET /api/v1/applications/{id}/logs` | 200 |
 | Deployment | `GET /api/v1/deployments/{id}` | 200 |
 
@@ -59,10 +61,12 @@ JSON の本文は 1 MiB までです。未知のフィールドは拒否し、40
 | `mode_mismatch` | 409 | 対象 Environment が `fresh` だが、`status` が `connected` でない、登録した実行方式が `standalone` でない、または検出結果が `standalone` でない |
 | `nothing_to_rollback` | 409 | 現在の Image Ref と異なる、成功したローカルタグが無い |
 | `name_in_use` | 409 | Environment の名前が使用されている |
+| `application_name_in_use` | 409 | アプリケーションの名前が使用されている |
 | `environment_protected` | 409 | 名前 `local` は削除できない |
 | `environment_in_use` | 409 | アプリケーションまたは Job が残っている Environment は削除できない |
 | `port_in_use` | 409 | 同じ Environment でホストポートが使用されている |
 | `job_active` | 409 | 実行中の処理が終わるまで待つ |
+| `not_stopped` | 409 | アプリケーションは停止が成功するまで削除できない |
 | `not_found` | 404 | 見つからない |
 | `invalid` | 400 | 形式が不正 |
 | `invalid_name` など | 400 | [アプリケーション](../03-specifications/application-management.md) の入力 |

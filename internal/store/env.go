@@ -62,15 +62,19 @@ func (s *Store) CreateEnvironment(ctx context.Context, name string) (Environment
 	if err := lockSingleton(ctx, tx); err != nil {
 		return Environment{}, "", err
 	}
+	var nameTaken bool
+	if err := tx.QueryRow(ctx, `SELECT exists(SELECT 1 FROM docker_environments WHERE name=$1)`, name).Scan(&nameTaken); err != nil {
+		return Environment{}, "", err
+	}
+	if nameTaken {
+		return Environment{}, "", ErrNameInUse
+	}
 	envID := newID()
 	_, err = tx.Exec(ctx, `
 		INSERT INTO docker_environments
 			(id, name, runtime_mode, status, engine_version, swarm_id, swarm_state, detected_mode)
 		VALUES ($1, $2, 'standalone', 'unknown', '', '', '', '')
 	`, envID, name)
-	if isEnvironmentNameConflict(err) {
-		return Environment{}, "", ErrNameInUse
-	}
 	if err != nil {
 		return Environment{}, "", err
 	}
@@ -458,11 +462,6 @@ func scanEnvironment(row pgx.Row) (Environment, error) {
 	}
 	env.Capabilities = runtime.CapabilityFor(env.Fresh, env.Status, env.RuntimeMode, env.DetectedMode)
 	return env, nil
-}
-
-func isEnvironmentNameConflict(err error) bool {
-	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.ConstraintName == "docker_environments_name_key"
 }
 
 func isForeignKeyViolation(err error) bool {

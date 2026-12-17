@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -133,6 +134,79 @@ func TestHostPortReserved(t *testing.T) {
 	}))
 	if !errors.Is(err, ErrPortInUse) {
 		t.Fatalf("after stop: %v", err)
+	}
+}
+
+func TestApplicationNameReserved(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	isolateApplications(t, s)
+	connectStandalone(t, s)
+	app := mustCreate(t, s)
+
+	_, _, _, err := s.CreateApplication(ctx, onLocal(t, s, AppInput{
+		Name:          " " + app.Name + " ",
+		RepoURL:       "https://github.com/acme/other",
+		HostPort:      randomPort(),
+		ContainerPort: 80,
+	}))
+	if !errors.Is(err, ErrApplicationNameInUse) {
+		t.Fatalf("duplicate name: %v", err)
+	}
+	if got := countRows(t, s, `SELECT count(*) FROM applications`); got != 1 {
+		t.Fatalf("applications %d", got)
+	}
+}
+
+func TestDeleteRequiresStop(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	isolateApplications(t, s)
+	connectStandalone(t, s)
+	app := mustCreate(t, s)
+
+	if err := s.DeleteApplication(ctx, app.ID); !errors.Is(err, ErrNotStopped) {
+		t.Fatalf("running: %v", err)
+	}
+	stop, err := s.StopApplication(ctx, app.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteApplication(ctx, app.ID); !errors.Is(err, ErrNotStopped) {
+		t.Fatalf("stop queued: %v", err)
+	}
+	if err := finishJob(t, s, stop.ID, JobResult{Status: "succeeded"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.pool.Exec(ctx, `UPDATE applications SET observed_status='running' WHERE id=$1`, app.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteApplication(ctx, app.ID); !errors.Is(err, ErrNotStopped) {
+		t.Fatalf("observed running: %v", err)
+	}
+	if _, err := s.pool.Exec(ctx, `UPDATE applications SET observed_status='missing' WHERE id=$1`, app.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteApplication(ctx, app.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.GetApplication(ctx, app.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("deleted: %v", err)
+	}
+	if got := countRows(t, s, `SELECT count(*) FROM applications`); got != 0 {
+		t.Fatalf("applications %d", got)
+	}
+	if got := countRows(t, s, `SELECT count(*) FROM jobs`); got != 0 {
+		t.Fatalf("jobs %d", got)
+	}
+	if got := countRows(t, s, `SELECT count(*) FROM deployment_targets`); got != 0 {
+		t.Fatalf("targets %d", got)
+	}
+	again, _, _, err := s.CreateApplication(ctx, onLocal(t, s, AppInput{
+		Name: app.Name, RepoURL: "https://github.com/acme/app", HostPort: app.HostPort, ContainerPort: 8080,
+	}))
+	if err != nil || again.Name != app.Name || again.HostPort != app.HostPort {
+		t.Fatalf("reuse %+v %v", again, err)
 	}
 }
 
@@ -535,7 +609,9 @@ func mustCreate(t *testing.T, s *Store) Application {
 	t.Helper()
 	var last error
 	for i := 0; i < 8; i++ {
-		app, _, _, err := s.CreateApplication(context.Background(), onLocal(t, s, sampleInput(randomPort())))
+		in := onLocal(t, s, sampleInput(randomPort()))
+		in.Name = fmt.Sprintf("app-%d", in.HostPort)
+		app, _, _, err := s.CreateApplication(context.Background(), in)
 		if err == nil {
 			if app.DesiredState != "running" || app.ObservedStatus != "unknown" || app.HealthStatus != "none" || app.EnvironmentID == "" {
 				t.Fatalf("%+v", app)

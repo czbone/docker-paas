@@ -41,6 +41,7 @@ const latest = deployments[0];
 const latestError = latest?.status === "failed" ? latest.error : "";
 const accessURL = app && env?.name === "local" ? appAccessURL(Astro.url, app.host_port) : "";
 const rollbackImage = detail.data?.rollback_image_ref ?? "";
+const deleteAllowed = app?.desired_state === "stopped" && app.observed_status !== "running" && !active;
 ---
 
 <Base title={app?.name ?? "アプリケーション"} email={me.data.email} refresh={active}>
@@ -87,7 +88,11 @@ const rollbackImage = detail.data?.rollback_image_ref ?? "";
           <form method="post" action={`/api/v1/applications/${app.id}/stop`}>
             <button class="danger" type="submit" disabled={!stopAllowed}>停止</button>
           </form>
+          <form method="post" action={`/api/v1/applications/${app.id}/delete`}>
+            <button class="danger" type="submit" disabled={!deleteAllowed}>削除</button>
+          </form>
         </div>
+        <p class="meta">削除は、停止が成功したあとにできます。ローカルイメージは残します。</p>
       </section>
 
       <section class="panel">

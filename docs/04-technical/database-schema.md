@@ -1,9 +1,9 @@
 # データベース
 
 - ステータス: 確定
-- 更新日: 2026-12-16
+- 更新日: 2026-12-17
 
-スキーマの正本は [db/migrations/001_init.sql](../../db/migrations/001_init.sql)、[db/migrations/002_environment_scope.sql](../../db/migrations/002_environment_scope.sql)、[db/migrations/003_deployment_target.sql](../../db/migrations/003_deployment_target.sql) です。Control Plane は起動時に、未適用の SQL をファイル名順に適用します。
+スキーマの正本は [db/migrations/001_init.sql](../../db/migrations/001_init.sql)、[db/migrations/002_environment_scope.sql](../../db/migrations/002_environment_scope.sql)、[db/migrations/003_deployment_target.sql](../../db/migrations/003_deployment_target.sql)、[db/migrations/004_application_name.sql](../../db/migrations/004_application_name.sql) です。Control Plane は起動時に、未適用の SQL をファイル名順に適用します。
 
 ## 表
 
@@ -13,7 +13,7 @@
 | `sessions` | `id` はセッショントークンの SHA-256。利用者の削除で消える。期限は `expires_at` |
 | `docker_environments` | Docker Platform Environment。名前は一意。実行方式は `standalone` または `swarm` |
 | `agents` | Environment に 1 件。Environment の削除で消える。`token_hash` は Bearer token の SHA-256。NULL は未設定。非 NULL は一意 |
-| `applications` | 定義、Desired State、Observed State、`health_status`、コンテナ ID、Image Ref、ログ末尾、所属 Environment。ホストポートは同じ Environment 内で一意で、1〜65535 |
+| `applications` | 定義、Desired State、Observed State、`health_status`、コンテナ ID、Image Ref、ログ末尾、所属 Environment。名前は一意。ホストポートは同じ Environment 内で一意で、1〜65535 |
 | `deployment_targets` | Application と Environment の配置。`application_id` は一意。Environment の削除は `RESTRICT`。アプリケーションの削除で消える |
 | `deployments` | デプロイまたは Rollback の要求と結果。状態は `queued`、`running`、`succeeded`、`failed`。`action` は `deploy` または `rollback` |
 | `jobs` | Agent が取得する処理。種類は `deploy`、`rollback`、`stop`。状態は Deployment と同じ 4 つ。所属 Environment を持つ。`payload` と `result` は JSON |
@@ -55,6 +55,12 @@ ALTER TABLE applications DROP CONSTRAINT applications_environment_host_port_key;
 ALTER TABLE applications ADD CONSTRAINT applications_host_port_key UNIQUE (host_port);
 ```
 
+`004` はアプリケーション名の一意制約です。同じ名前が既にあるときは適用を失敗させます。次の逆 SQL で `004` の適用前へ戻せます。適用器は前進だけなので、この SQL は起動時に実行しません。実行したあとは `schema_migrations` から `004_application_name.sql` を削除します。
+
+```sql
+ALTER TABLE applications DROP CONSTRAINT applications_name_key;
+```
+
 Desired State は `running` または `stopped` です。Observed State にデータベース制約はありません。仕様上の値は `running`、`exited`、`missing`、`unknown` です。未観測の初期値は `unknown` です。`health_status` は `none`、`starting`、`healthy`、`unhealthy` です。初期値は `none` です。
 
 ## 索引と削除
@@ -62,7 +68,7 @@ Desired State は `running` または `stopped` です。Observed State にデ�
 - `deployments (application_id, created_at DESC)`
 - `jobs (status, created_at)`
 - `jobs (environment_id, status, created_at)`
-- アプリケーションを削除すると、その Deployment Target、Deployment、Job も削除されます。この確定範囲に、利用者によるアプリケーション削除はありません。
+- アプリケーションを削除すると、その Deployment Target、Deployment、Job も削除されます。削除を受け付ける条件は [アプリケーション](../03-specifications/application-management.md) です。
 - Environment を削除すると Agent も削除されます。アプリケーションまたは Job が残る Environment は、API が削除を拒否します。外部キーも `RESTRICT` です。
 
 ## このスキーマがまだ持たないもの

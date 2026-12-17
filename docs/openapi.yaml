@@ -177,7 +177,7 @@ paths:
         "401":
           description: ログインが必要
         "409":
-          description: Agent 未接続、実行方式の不一致、またはポート競合
+          description: Agent 未接続、実行方式の不一致、名前の重複、またはポート競合
   /api/v1/applications/{id}:
     get:
       summary: アプリケーション詳細
@@ -194,6 +194,19 @@ paths:
           description: ログインが必要
         "404":
           description: 見つからない
+    delete:
+      summary: 停止済みのアプリケーションを記録から削除する
+      parameters:
+        - $ref: "#/components/parameters/ApplicationId"
+      responses:
+        "204":
+          description: 削除した
+        "401":
+          description: ログインが必要
+        "404":
+          description: 見つからない
+        "409":
+          description: 停止が成功していない、または実行中の処理がある
   /api/v1/applications/{id}/deployments:
     post:
       summary: 同じ定義で再デプロイする
@@ -254,6 +267,20 @@ paths:
           description: 見つからない
         "409":
           description: 実行できない状態
+  /api/v1/applications/{id}/delete:
+    post:
+      summary: 停止済みのアプリケーションを記録から削除する
+      parameters:
+        - $ref: "#/components/parameters/ApplicationId"
+      responses:
+        "303":
+          description: フォームのとき一覧へ移動する
+        "401":
+          description: ログインが必要
+        "404":
+          description: 見つからない
+        "409":
+          description: 停止が成功していない、または実行中の処理がある
   /api/v1/applications/{id}/logs:
     get:
       summary: 保存しているログの末尾

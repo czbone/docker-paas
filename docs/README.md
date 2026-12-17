@@ -35,6 +35,7 @@
 | 資料 | 内容 |
 |---|---|
 | [04-technical/database-schema.md](04-technical/database-schema.md) | 表と制約 |
+| [04-technical/database-writes.md](04-technical/database-writes.md) | 登録、更新、削除の前に既存の値を確認する |
 | [04-technical/api-specification.md](04-technical/api-specification.md) | HTTP API の読み方 |
 | [openapi.yaml](openapi.yaml) | HTTP API のスキーマ |
 | [04-technical/agent-protocol.md](04-technical/agent-protocol.md) | Hello、Heartbeat、Job |
@@ -54,7 +55,7 @@
 
 | 資料 | 内容 |
 |---|---|
-| [reviews/2026-12-16-phase-4.md](reviews/2026-12-16-phase-4.md) | Phase 4 の配置先、Rollback、Health 観測と、この環境で未確認の範囲 |
+| [reviews/2026-12-16-phase-4.md](reviews/2026-12-16-phase-4.md) | Phase 4 の配置先、Rollback、Health 観測。管理画面は確認済み。追加 Environment のコンテナ起動は未確認 |
 | [reviews/2026-12-16-phase-3.md](reviews/2026-12-16-phase-3.md) | Phase 3 の複数 Environment と、この環境で未確認の範囲 |
 | [reviews/2026-12-14-phase-1.md](reviews/2026-12-14-phase-1.md) | Phase 1 の契約確認と、WSL での Store テスト |
 | [reviews/2026-12-14-phase-0.md](reviews/2026-12-14-phase-0.md) | Phase 0 のテスト追加と、この環境で未確認の範囲 |

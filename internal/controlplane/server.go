@@ -38,6 +38,7 @@ type Backend interface {
 	Redeploy(ctx context.Context, id string) (store.Application, store.Deployment, store.Job, error)
 	Rollback(ctx context.Context, id string) (store.Application, store.Deployment, store.Job, error)
 	StopApplication(ctx context.Context, id string) (store.Job, error)
+	DeleteApplication(ctx context.Context, id string) error
 	GetDeployment(ctx context.Context, id string) (store.Deployment, error)
 	Logs(ctx context.Context, id string) (store.LogView, error)
 	Hello(ctx context.Context, environmentID string, rep store.EngineReport) (store.Environment, error)
@@ -79,6 +80,8 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/v1/applications/{id}/deployments", s.requireUser(s.redeploy))
 	mux.HandleFunc("POST /api/v1/applications/{id}/rollback", s.requireUser(s.rollback))
 	mux.HandleFunc("POST /api/v1/applications/{id}/stop", s.requireUser(s.stopApplication))
+	mux.HandleFunc("DELETE /api/v1/applications/{id}", s.requireUser(s.deleteApplication))
+	mux.HandleFunc("POST /api/v1/applications/{id}/delete", s.requireUser(s.deleteApplication))
 	mux.HandleFunc("GET /api/v1/applications/{id}/logs", s.requireUser(s.logs))
 	mux.HandleFunc("GET /api/v1/deployments/{id}", s.requireUser(s.getDeployment))
 	mux.HandleFunc("POST /api/v1/agent/hello", s.agentHello)
@@ -181,10 +184,18 @@ func (s *Server) writeErr(w http.ResponseWriter, r *http.Request, err error, for
 		status = http.StatusConflict
 		code = "nothing_to_rollback"
 		msg = "戻すイメージがありません"
+	case errors.Is(err, store.ErrNotStopped):
+		status = http.StatusConflict
+		code = "not_stopped"
+		msg = "停止してから削除してください"
 	case errors.Is(err, store.ErrNameInUse):
 		status = http.StatusConflict
 		code = "name_in_use"
 		msg = "その名前は使用されています"
+	case errors.Is(err, store.ErrApplicationNameInUse):
+		status = http.StatusConflict
+		code = "application_name_in_use"
+		msg = "その名前のアプリケーションは既にあります"
 	case errors.Is(err, store.ErrEnvironmentProtected):
 		status = http.StatusConflict
 		code = "environment_protected"

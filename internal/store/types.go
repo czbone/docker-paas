@@ -19,9 +19,11 @@ var (
 	ErrNoJob                = errors.New("no job")
 	ErrInvalid              = errors.New("invalid")
 	ErrNameInUse            = errors.New("name in use")
+	ErrApplicationNameInUse = errors.New("application name in use")
 	ErrEnvironmentProtected = errors.New("environment protected")
 	ErrEnvironmentInUse     = errors.New("environment in use")
 	ErrNothingToRollback    = errors.New("nothing to rollback")
+	ErrNotStopped           = errors.New("not stopped")
 )
 
 // User is an administrator.
