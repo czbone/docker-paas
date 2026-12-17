@@ -168,6 +168,10 @@ func TestDeleteRequiresStop(t *testing.T) {
 	if _, err := s.DeleteApplication(ctx, app.ID); !errors.Is(err, ErrNotStopped) {
 		t.Fatalf("running: %v", err)
 	}
+	deployed := mustClaim(t, s)
+	if err := finishJob(t, s, deployed.ID, JobResult{Status: "succeeded", ContainerID: "cid", ImageRef: "img"}); err != nil {
+		t.Fatal(err)
+	}
 	stop, err := s.StopApplication(ctx, app.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -175,7 +179,11 @@ func TestDeleteRequiresStop(t *testing.T) {
 	if _, err := s.DeleteApplication(ctx, app.ID); !errors.Is(err, ErrNotStopped) {
 		t.Fatalf("stop queued: %v", err)
 	}
-	if err := finishJob(t, s, stop.ID, JobResult{Status: "succeeded"}); err != nil {
+	claimedStop := mustClaim(t, s)
+	if claimedStop.ID != stop.ID {
+		t.Fatalf("claimed %s want %s", claimedStop.ID, stop.ID)
+	}
+	if err := finishJob(t, s, claimedStop.ID, JobResult{Status: "succeeded"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.pool.Exec(ctx, `UPDATE applications SET observed_status='running' WHERE id=$1`, app.ID); err != nil {
@@ -201,7 +209,11 @@ func TestDeleteRequiresStop(t *testing.T) {
 	if got := countRows(t, s, `SELECT count(*) FROM applications`); got != 1 {
 		t.Fatalf("queued applications %d", got)
 	}
-	if err := finishJob(t, s, job.ID, JobResult{Status: "succeeded"}); err != nil {
+	claimedDelete := mustClaim(t, s)
+	if claimedDelete.ID != job.ID {
+		t.Fatalf("claimed %s want %s", claimedDelete.ID, job.ID)
+	}
+	if err := finishJob(t, s, claimedDelete.ID, JobResult{Status: "succeeded"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.GetApplication(ctx, app.ID); !errors.Is(err, ErrNotFound) {

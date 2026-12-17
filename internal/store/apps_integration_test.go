@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"crypto/rand"
+	"fmt"
 	"os"
 	"testing"
 	"time"
@@ -69,9 +70,9 @@ func insertRunningDeploy(t *testing.T, s *Store) runningDeploy {
 			INSERT INTO applications (
 				id, name, repo_url, branch, dockerfile_path, host_port, container_port,
 				desired_state, observed_status, container_id, image_ref, environment_id
-			) VALUES ($1, 'app', 'https://github.com/acme/app', 'main', 'Dockerfile', $2, 8080,
+			) VALUES ($1, $4, 'https://github.com/acme/app', 'main', 'Dockerfile', $2, 8080,
 				'running', 'running', 'old-container', 'old-image', $3)
-		`, appID, port, envID)
+		`, appID, port, envID, fmt.Sprintf("fixture-%d", port))
 		if last == nil {
 			break
 		}
