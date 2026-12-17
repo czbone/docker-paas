@@ -232,6 +232,8 @@ export function jobLabel(value: string): string {
       return "デプロイ";
     case "stop":
       return "停止";
+    case "delete":
+      return "削除";
     case "rollback":
       return "ロールバック";
     default:

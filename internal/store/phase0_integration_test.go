@@ -165,14 +165,14 @@ func TestDeleteRequiresStop(t *testing.T) {
 	connectStandalone(t, s)
 	app := mustCreate(t, s)
 
-	if err := s.DeleteApplication(ctx, app.ID); !errors.Is(err, ErrNotStopped) {
+	if _, err := s.DeleteApplication(ctx, app.ID); !errors.Is(err, ErrNotStopped) {
 		t.Fatalf("running: %v", err)
 	}
 	stop, err := s.StopApplication(ctx, app.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DeleteApplication(ctx, app.ID); !errors.Is(err, ErrNotStopped) {
+	if _, err := s.DeleteApplication(ctx, app.ID); !errors.Is(err, ErrNotStopped) {
 		t.Fatalf("stop queued: %v", err)
 	}
 	if err := finishJob(t, s, stop.ID, JobResult{Status: "succeeded"}); err != nil {
@@ -181,13 +181,27 @@ func TestDeleteRequiresStop(t *testing.T) {
 	if _, err := s.pool.Exec(ctx, `UPDATE applications SET observed_status='running' WHERE id=$1`, app.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DeleteApplication(ctx, app.ID); !errors.Is(err, ErrNotStopped) {
+	if _, err := s.DeleteApplication(ctx, app.ID); !errors.Is(err, ErrNotStopped) {
 		t.Fatalf("observed running: %v", err)
 	}
 	if _, err := s.pool.Exec(ctx, `UPDATE applications SET observed_status='missing' WHERE id=$1`, app.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DeleteApplication(ctx, app.ID); err != nil {
+	if _, err := s.pool.Exec(ctx, `UPDATE docker_environments SET last_seen_at = now() - interval '31 seconds'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DeleteApplication(ctx, app.ID); !errors.Is(err, ErrAgentOffline) {
+		t.Fatalf("offline: %v", err)
+	}
+	connectStandalone(t, s)
+	job, err := s.DeleteApplication(ctx, app.ID)
+	if err != nil || job.Type != "delete" || !strings.Contains(string(job.Payload), "docker-paas/app-"+app.ID) {
+		t.Fatalf("job %+v %v", job, err)
+	}
+	if got := countRows(t, s, `SELECT count(*) FROM applications`); got != 1 {
+		t.Fatalf("queued applications %d", got)
+	}
+	if err := finishJob(t, s, job.ID, JobResult{Status: "succeeded"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.GetApplication(ctx, app.ID); !errors.Is(err, ErrNotFound) {

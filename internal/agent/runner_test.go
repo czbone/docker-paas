@@ -44,6 +44,11 @@ func (f *fakeEngine) RemoveContainer(_ context.Context, _ string, applicationID 
 	return f.removeErr
 }
 
+func (f *fakeEngine) RemoveImage(_ context.Context, ref string) error {
+	f.calls = append(f.calls, "rmi:"+ref)
+	return f.removeErr
+}
+
 func (f *fakeEngine) ImageExists(context.Context, string) (bool, error) {
 	f.calls = append(f.calls, "image")
 	if f.imageErr != nil {
@@ -304,6 +309,54 @@ func TestRollbackStartsTheExistingImage(t *testing.T) {
 	}
 	if stringsJoin(engine.calls) != "image,remove,run,logs" {
 		t.Fatalf("calls %v", engine.calls)
+	}
+}
+
+func TestDeleteRemovesLocalImages(t *testing.T) {
+	appID := id.New()
+	image, err := id.ImageRef(appID, id.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine := &fakeEngine{}
+	result := (&Runner{Engine: engine}).Delete(context.Background(), jobspec.Delete{
+		ApplicationID: appID,
+		ImageRefs:     []string{image},
+	})
+	if result.Status != "succeeded" || stringsJoin(engine.calls) != "rmi:"+image {
+		t.Fatalf("%+v calls %v", result, engine.calls)
+	}
+}
+
+func TestDeleteRejectsAnotherApplicationImage(t *testing.T) {
+	appID := id.New()
+	image, err := id.ImageRef(id.New(), id.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine := &fakeEngine{}
+	result := (&Runner{Engine: engine}).Delete(context.Background(), jobspec.Delete{
+		ApplicationID: appID,
+		ImageRefs:     []string{image},
+	})
+	if result.Status != "failed" || len(engine.calls) != 0 {
+		t.Fatalf("%+v calls %v", result, engine.calls)
+	}
+}
+
+func TestDeleteReportsImageRemovalFailure(t *testing.T) {
+	appID := id.New()
+	image, err := id.ImageRef(appID, id.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine := &fakeEngine{removeErr: errors.New("in use")}
+	result := (&Runner{Engine: engine}).Delete(context.Background(), jobspec.Delete{
+		ApplicationID: appID,
+		ImageRefs:     []string{image},
+	})
+	if result.Status != "failed" || !strings.Contains(result.Error, "in use") {
+		t.Fatalf("%+v", result)
 	}
 }
 

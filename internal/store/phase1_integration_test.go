@@ -97,7 +97,7 @@ func TestSchemaHasNoExtensionColumns(t *testing.T) {
 	if err := s.pool.QueryRow(context.Background(), `SELECT coalesce(string_agg(version, ',' ORDER BY version), '') FROM schema_migrations`).Scan(&versions); err != nil {
 		t.Fatal(err)
 	}
-	if versions != "001_init.sql,002_environment_scope.sql,003_deployment_target.sql,004_application_name.sql" {
+	if versions != "001_init.sql,002_environment_scope.sql,003_deployment_target.sql,004_application_name.sql,005_delete_job.sql" {
 		t.Fatalf("applied %q", versions)
 	}
 }

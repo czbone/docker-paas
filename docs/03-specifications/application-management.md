@@ -58,4 +58,4 @@ Desired State は、作成、再デプロイ、Rollback の要求で `running`�
 
 ## 削除
 
-削除は、このシステムからの登録解除です。停止が成功し、Desired State が `stopped` で、Observed State が `running` でなく、待機中または実行中の Job が無いときだけ受け付けます。成功すると、アプリケーション、配置、Deployment、Job の行を消します。名前とホストポートは再び使えます。Docker 上のローカルイメージは残します。削除の処理はコンテナを停止しません。停止そのものは [デプロイ](deployment.md) です。
+削除は、このシステムからの登録解除です。停止が成功し、Desired State が `stopped` で、Observed State が `running` でなく、待機中または実行中の Job が無く、配置先がデプロイを受け付けるときだけ受け付けます。受け付けると `delete` の Job を作ります。Agent は、そのアプリケーションのローカルタグ `docker-paas/app-<application-id>:<deployment-id>` を消します。タグが無いときは成功です。使用中で消せないときは Job を失敗にし、行を残します。Job が成功すると、アプリケーション、配置、Deployment、Job の行を消します。名前とホストポートは再び使えます。削除の処理はコンテナを停止しません。停止そのものは [デプロイ](deployment.md) です。

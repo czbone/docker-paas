@@ -44,7 +44,9 @@ func (stubBackend) Rollback(context.Context, string) (store.Application, store.D
 func (stubBackend) StopApplication(context.Context, string) (store.Job, error) {
 	return store.Job{}, store.ErrNotFound
 }
-func (stubBackend) DeleteApplication(context.Context, string) error { return store.ErrNotFound }
+func (stubBackend) DeleteApplication(context.Context, string) (store.Job, error) {
+	return store.Job{}, store.ErrNotFound
+}
 func (stubBackend) GetDeployment(context.Context, string) (store.Deployment, error) {
 	return store.Deployment{}, store.ErrNotFound
 }

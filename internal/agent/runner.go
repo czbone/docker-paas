@@ -38,6 +38,7 @@ type Result struct {
 type builder interface {
 	BuildImage(ctx context.Context, contextDir, dockerfile, tag string) (string, error)
 	ImageExists(ctx context.Context, ref string) (bool, error)
+	RemoveImage(ctx context.Context, ref string) error
 	RemoveContainer(ctx context.Context, name, applicationID string) error
 	RunContainer(ctx context.Context, spec ContainerSpec) (string, error)
 	ContainerLogs(ctx context.Context, id string) (string, error)
@@ -181,6 +182,24 @@ func localImageRef(appID, image string) bool {
 		return false
 	}
 	return id.Valid(strings.TrimPrefix(image, prefix))
+}
+
+// Delete removes the application's local image tags. A missing tag is success.
+func (r *Runner) Delete(ctx context.Context, p jobspec.Delete) Result {
+	if _, err := id.ContainerName(p.ApplicationID); err != nil {
+		return failedResult("アプリケーション ID が不正なため削除しませんでした", "")
+	}
+	for _, ref := range p.ImageRefs {
+		if !localImageRef(p.ApplicationID, ref) {
+			return failedResult("消すイメージが不正なため削除しませんでした", "")
+		}
+	}
+	for _, ref := range p.ImageRefs {
+		if err := r.Engine.RemoveImage(ctx, ref); err != nil {
+			return failedResult("ローカルイメージを削除できませんでした: "+err.Error(), "")
+		}
+	}
+	return Result{Status: "succeeded"}
 }
 
 // Stop removes only the container that belongs to the application.

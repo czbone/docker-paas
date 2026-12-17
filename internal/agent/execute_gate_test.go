@@ -30,6 +30,8 @@ func TestExecuteRefusesChangeUnlessStandalone(t *testing.T) {
 		{name: "standalone deploy enters runner", kind: "deploy", state: "inactive", want: "コンテナ名が不正なため実行しませんでした", enter: true},
 		{name: "standalone rollback rejects a bad image", kind: "rollback", state: "inactive", want: "戻すイメージが不正なため実行しませんでした", enter: true},
 		{name: "standalone stop enters runner", kind: "stop", state: "", want: "コンテナ名が不正なため停止しませんでした", enter: true},
+		{name: "swarm delete", kind: "delete", state: "active", want: "検出した実行方式が standalone ではないため実行しませんでした"},
+		{name: "standalone delete rejects an empty application", kind: "delete", state: "inactive", want: "アプリケーション ID が不正なため削除しませんでした", enter: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -142,6 +144,11 @@ func (d *gateDocker) RemoveContainer(context.Context, string, string) error {
 func (d *gateDocker) RunContainer(context.Context, ContainerSpec) (string, error) {
 	d.calls = append(d.calls, "run")
 	return "", errors.New("run")
+}
+
+func (d *gateDocker) RemoveImage(context.Context, string) error {
+	d.calls = append(d.calls, "rmi")
+	return nil
 }
 
 func (d *gateDocker) ImageExists(context.Context, string) (bool, error) {

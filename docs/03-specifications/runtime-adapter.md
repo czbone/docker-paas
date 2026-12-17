@@ -1,7 +1,7 @@
 # Runtime Adapter
 
 - ステータス: 確定
-- 更新日: 2026-12-16
+- 更新日: 2026-12-17
 
 Docker Engine API を呼ぶのは Agent だけです。Control Plane は Docker を呼ばず、保存済みの Environment から Capability を計算して、デプロイ、Rollback、停止を受け付けるかを決めます。
 
@@ -23,6 +23,7 @@ Standalone の変更は、次です。
 - 詳細の Inspect。停止と削除の前の所有確認に使います
 - 起動。コンテナを作成して開始します。止まっている任意のコンテナを `start` する操作ではありません
 - 削除
+- アプリケーション削除で、そのアプリケーションのローカルイメージを消す。無いタグは成功にする
 
 利用者向けのコンテナ CRUD API は追加しません。イメージビルドは Runtime Adapter の操作ではありません。デプロイは、検出結果が `standalone` のときだけ、[ビルド](build-system.md) の手順を実行します。
 

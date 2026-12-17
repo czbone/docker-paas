@@ -3,7 +3,7 @@
 - ステータス: 確定
 - 更新日: 2026-12-17
 
-スキーマの正本は [db/migrations/001_init.sql](../../db/migrations/001_init.sql)、[db/migrations/002_environment_scope.sql](../../db/migrations/002_environment_scope.sql)、[db/migrations/003_deployment_target.sql](../../db/migrations/003_deployment_target.sql)、[db/migrations/004_application_name.sql](../../db/migrations/004_application_name.sql) です。Control Plane は起動時に、未適用の SQL をファイル名順に適用します。
+スキーマの正本は [db/migrations/001_init.sql](../../db/migrations/001_init.sql)、[db/migrations/002_environment_scope.sql](../../db/migrations/002_environment_scope.sql)、[db/migrations/003_deployment_target.sql](../../db/migrations/003_deployment_target.sql)、[db/migrations/004_application_name.sql](../../db/migrations/004_application_name.sql)、[db/migrations/005_delete_job.sql](../../db/migrations/005_delete_job.sql) です。Control Plane は起動時に、未適用の SQL をファイル名順に適用します。
 
 ## 表
 
@@ -16,7 +16,7 @@
 | `applications` | 定義、Desired State、Observed State、`health_status`、コンテナ ID、Image Ref、ログ末尾、所属 Environment。名前は一意。ホストポートは同じ Environment 内で一意で、1〜65535 |
 | `deployment_targets` | Application と Environment の配置。`application_id` は一意。Environment の削除は `RESTRICT`。アプリケーションの削除で消える |
 | `deployments` | デプロイまたは Rollback の要求と結果。状態は `queued`、`running`、`succeeded`、`failed`。`action` は `deploy` または `rollback` |
-| `jobs` | Agent が取得する処理。種類は `deploy`、`rollback`、`stop`。状態は Deployment と同じ 4 つ。所属 Environment を持つ。`payload` と `result` は JSON |
+| `jobs` | Agent が取得する処理。種類は `deploy`、`rollback`、`stop`、`delete`。状態は Deployment と同じ 4 つ。所属 Environment を持つ。`payload` と `result` は JSON |
 
 `docker_environments` と `agents` が、この範囲の正本の表名です。`platform_environments` への改名はしません。`docker_environments` は共通管理モデル上の Docker Platform Environment に相当する名前です。この範囲では Organization、Project、Application Environment は実装しません。Deployment Target は `deployment_targets` です。
 
@@ -59,6 +59,13 @@ ALTER TABLE applications ADD CONSTRAINT applications_host_port_key UNIQUE (host_
 
 ```sql
 ALTER TABLE applications DROP CONSTRAINT applications_name_key;
+```
+
+`005` は Job の種類に `delete` を加えます。`delete` の Job が残っているときは、この逆 SQL を使わず、PostgreSQL のボリュームを `005` 適用前の状態へ復元します。適用器は前進だけなので、この SQL は起動時に実行しません。実行したあとは `schema_migrations` から `005_delete_job.sql` を削除します。
+
+```sql
+ALTER TABLE jobs DROP CONSTRAINT jobs_type_check;
+ALTER TABLE jobs ADD CONSTRAINT jobs_type_check CHECK (type IN ('deploy', 'rollback', 'stop'));
 ```
 
 Desired State は `running` または `stopped` です。Observed State にデータベース制約はありません。仕様上の値は `running`、`exited`、`missing`、`unknown` です。未観測の初期値は `unknown` です。`health_status` は `none`、`starting`、`healthy`、`unhealthy` です。初期値は `none` です。

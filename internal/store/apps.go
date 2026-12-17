@@ -199,41 +199,88 @@ func (s *Store) StopApplication(ctx context.Context, appID string) (Job, error) 
 	return s.getJob(ctx, jobID)
 }
 
-// DeleteApplication removes a stopped application and its history.
-// It does not call Docker, so local images remain on the engine.
-func (s *Store) DeleteApplication(ctx context.Context, appID string) error {
+// DeleteApplication queues removal of the application's local images.
+// The application row is removed only after that job succeeds.
+func (s *Store) DeleteApplication(ctx context.Context, appID string) (Job, error) {
 	if !validID(appID) {
-		return ErrNotFound
+		return Job{}, ErrNotFound
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return err
+		return Job{}, err
 	}
 	defer tx.Rollback(ctx)
 	if err := s.reap(ctx, tx); err != nil {
-		return err
+		return Job{}, err
 	}
 	if err := lockSingleton(ctx, tx); err != nil {
-		return err
+		return Job{}, err
 	}
-	var desired, observed string
-	err = tx.QueryRow(ctx, `SELECT desired_state, observed_status FROM applications WHERE id=$1 FOR UPDATE`, appID).Scan(&desired, &observed)
+	var desired, observed, envID, currentImage string
+	err = tx.QueryRow(ctx, `
+		SELECT desired_state, observed_status, environment_id, image_ref
+		FROM applications WHERE id=$1 FOR UPDATE
+	`, appID).Scan(&desired, &observed, &envID, &currentImage)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrNotFound
+		return Job{}, ErrNotFound
 	}
 	if err != nil {
-		return err
+		return Job{}, err
 	}
 	if desired != "stopped" || observed == "running" {
-		return ErrNotStopped
+		return Job{}, ErrNotStopped
 	}
 	if err := rejectActiveJob(ctx, tx, appID); err != nil {
-		return err
+		return Job{}, err
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM applications WHERE id=$1`, appID); err != nil {
-		return err
+	if err := gateCapabilities(ctx, tx, envID); err != nil {
+		return Job{}, err
 	}
-	return tx.Commit(ctx)
+	rows, err := tx.Query(ctx, `SELECT id, image_ref FROM deployments WHERE application_id=$1`, appID)
+	if err != nil {
+		return Job{}, err
+	}
+	refs := []string{}
+	seen := map[string]bool{}
+	add := func(ref string) {
+		if ref == "" || seen[ref] {
+			return
+		}
+		seen[ref] = true
+		refs = append(refs, ref)
+	}
+	add(currentImage)
+	for rows.Next() {
+		var depID, image string
+		if err := rows.Scan(&depID, &image); err != nil {
+			rows.Close()
+			return Job{}, err
+		}
+		tag, err := id.ImageRef(appID, depID)
+		if err != nil {
+			rows.Close()
+			return Job{}, err
+		}
+		add(tag)
+		add(image)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return Job{}, err
+	}
+	rows.Close()
+	payload, err := json.Marshal(jobspec.Delete{ApplicationID: appID, ImageRefs: refs})
+	if err != nil {
+		return Job{}, err
+	}
+	jobID := newID()
+	if err := insertJob(ctx, tx, jobID, appID, envID, nil, "delete", payload); err != nil {
+		return Job{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Job{}, err
+	}
+	return s.getJob(ctx, jobID)
 }
 
 // Rollback queues a start of the newest successful local image that differs from the current one.
@@ -522,6 +569,10 @@ func (s *Store) FinishJob(ctx context.Context, environmentID, jobID string, res 
 				    observed_at=now(), updated_at=now()
 				WHERE id=$1
 			`, appID, res.Logs)
+		}
+	case "delete":
+		if res.Status == "succeeded" {
+			_, err = tx.Exec(ctx, `DELETE FROM applications WHERE id=$1`, appID)
 		}
 	}
 	if err != nil {

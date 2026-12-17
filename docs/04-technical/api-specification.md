@@ -28,8 +28,8 @@ JSON の本文は 1 MiB までです。未知のフィールドは拒否し、40
 | 再デプロイ | `POST /api/v1/applications/{id}/deployments` | JSON は 202 と `DeployResponse`。フォームは詳細へ 303 |
 | Rollback | `POST /api/v1/applications/{id}/rollback` | JSON は 202 と `DeployResponse`。フォームは詳細へ 303 |
 | 停止 | `POST /api/v1/applications/{id}/stop` | JSON は 202 と `StopResponse`（`job`）。フォームは詳細へ 303 |
-| 削除 | `DELETE /api/v1/applications/{id}` | JSON は 204 |
-| 同じ削除のフォーム | `POST /api/v1/applications/{id}/delete` | 303 で `/apps` |
+| 削除 | `DELETE /api/v1/applications/{id}` | JSON は 202 と `job` |
+| 同じ削除のフォーム | `POST /api/v1/applications/{id}/delete` | 303 で詳細 |
 | ログ | `GET /api/v1/applications/{id}/logs` | 200 |
 | Deployment | `GET /api/v1/deployments/{id}` | 200 |
 

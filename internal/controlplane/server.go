@@ -38,7 +38,7 @@ type Backend interface {
 	Redeploy(ctx context.Context, id string) (store.Application, store.Deployment, store.Job, error)
 	Rollback(ctx context.Context, id string) (store.Application, store.Deployment, store.Job, error)
 	StopApplication(ctx context.Context, id string) (store.Job, error)
-	DeleteApplication(ctx context.Context, id string) error
+	DeleteApplication(ctx context.Context, id string) (store.Job, error)
 	GetDeployment(ctx context.Context, id string) (store.Deployment, error)
 	Logs(ctx context.Context, id string) (store.LogView, error)
 	Hello(ctx context.Context, environmentID string, rep store.EngineReport) (store.Environment, error)

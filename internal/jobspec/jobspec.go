@@ -12,6 +12,13 @@ type Deploy struct {
 	ContainerName  string `json:"container_name"`
 }
 
+// Delete is the payload of an application delete job.
+// ImageRefs are local tags for that application. A missing tag is success.
+type Delete struct {
+	ApplicationID string   `json:"application_id"`
+	ImageRefs     []string `json:"image_refs"`
+}
+
 // Stop is the payload of a stop job.
 type Stop struct {
 	ApplicationID string `json:"application_id"`

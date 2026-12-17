@@ -103,15 +103,16 @@ func (s *Server) stopApplication(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) deleteApplication(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if err := s.backend.DeleteApplication(r.Context(), id); err != nil {
+	job, err := s.backend.DeleteApplication(r.Context(), id)
+	if err != nil {
 		s.writeErr(w, r, err, "/apps/"+id)
 		return
 	}
 	if isForm(r) {
-		http.Redirect(w, r, "/apps", http.StatusSeeOther)
+		http.Redirect(w, r, "/apps/"+id, http.StatusSeeOther)
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	writeJSON(w, http.StatusAccepted, map[string]any{"job": job})
 }
 
 func (s *Server) logs(w http.ResponseWriter, r *http.Request) {

@@ -9,7 +9,7 @@ Job は PostgreSQL に保存します。Redis などの別キューは使いま�
 
 `queued` で作成し、取得で `running`、結果で `succeeded` または `failed` になります。完了した Job へ同じ結果を再度報告しても、内容は変えず成功にします。報告できるのは、その Job の Environment の Agent だけです。`running` 以外の未完了へ結果を報告することは拒否します。
 
-`deploy` または `rollback` の取得時、対応する Deployment が `queued` なら `running` にします。
+`deploy` または `rollback` の取得時、対応する Deployment が `queued` なら `running` にします。`delete` は、そのアプリケーションのローカルイメージを消します。成功したときだけ、Control Plane がアプリケーションの行を消します。
 
 ## 排他
 

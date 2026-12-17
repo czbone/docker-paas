@@ -110,6 +110,23 @@ func TestRemoveContainerMissingIsSuccess(t *testing.T) {
 	}
 }
 
+func TestRemoveImageTreatsMissingAsSuccess(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/version":
+			_ = json.NewEncoder(w).Encode(map[string]string{"ApiVersion": "1.44"})
+		case r.Method == http.MethodDelete && strings.Contains(r.URL.Path, "/images/"):
+			http.NotFound(w, r)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	if err := testDocker(srv).RemoveImage(context.Background(), "docker-paas/app-missing:tag"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestListManagedReadsHealthStatus(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {

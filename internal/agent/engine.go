@@ -291,6 +291,24 @@ func (d *Docker) ImageExists(ctx context.Context, ref string) (bool, error) {
 	return true, nil
 }
 
+// RemoveImage deletes one local image tag. A missing tag is success.
+func (d *Docker) RemoveImage(ctx context.Context, ref string) error {
+	ctx, cancel := context.WithTimeout(ctx, apiTimeout)
+	defer cancel()
+	resp, err := d.do(ctx, http.MethodDelete, "/images/"+url.PathEscape(ref), nil, "")
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return nil
+	}
+	if resp.StatusCode >= 300 {
+		return readAPIError(resp)
+	}
+	return nil
+}
+
 // ContainerLogs returns the tail of a container's stdout and stderr.
 func (d *Docker) ContainerLogs(ctx context.Context, id string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, apiTimeout)
