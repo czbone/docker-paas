@@ -320,10 +320,12 @@ func (d *Docker) ListManaged(ctx context.Context) ([]Observation, error) {
 		return nil, readAPIError(resp)
 	}
 	var listed []struct {
-		ID     string            `json:"Id"`
-		Names  []string          `json:"Names"`
-		State  string            `json:"State"`
-		Health string            `json:"Health"`
+		ID     string   `json:"Id"`
+		Names  []string `json:"Names"`
+		State  string   `json:"State"`
+		Health *struct {
+			Status string `json:"Status"`
+		} `json:"Health"`
 		Labels map[string]string `json:"Labels"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&listed); err != nil {
@@ -339,11 +341,15 @@ func (d *Docker) ListManaged(ctx context.Context) ([]Observation, error) {
 		if text, err := d.ContainerLogs(ctx, item.ID); err == nil {
 			logs = text
 		}
+		health := ""
+		if item.Health != nil {
+			health = item.Health.Status
+		}
 		out = append(out, Observation{
 			Name:          name,
 			ID:            item.ID,
 			Status:        item.State,
-			Health:        item.Health,
+			Health:        health,
 			Logs:          logs,
 			ApplicationID: item.Labels["docker-paas.application-id"],
 		})

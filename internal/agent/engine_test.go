@@ -110,6 +110,41 @@ func TestRemoveContainerMissingIsSuccess(t *testing.T) {
 	}
 }
 
+func TestListManagedReadsHealthStatus(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/version":
+			_ = json.NewEncoder(w).Encode(map[string]string{"ApiVersion": "1.52"})
+		case strings.Contains(r.URL.Path, "/containers/json"):
+			_ = json.NewEncoder(w).Encode([]map[string]any{
+				{
+					"Id":     "healthy-id",
+					"Names":  []string{"/docker-paas-app-one"},
+					"State":  "running",
+					"Health": map[string]any{"Status": "healthy", "FailingStreak": 0},
+					"Labels": map[string]string{"docker-paas.application-id": "one"},
+				},
+				{
+					"Id":     "plain-id",
+					"Names":  []string{"/docker-paas-app-two"},
+					"State":  "running",
+					"Labels": map[string]string{"docker-paas.application-id": "two"},
+				},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	listed, err := testDocker(srv).ListManaged(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listed) != 2 || listed[0].Health != "healthy" || listed[0].Status != "running" || listed[1].Health != "" {
+		t.Fatalf("%+v", listed)
+	}
+}
+
 func TestInfoReturnsWhenContextEnds(t *testing.T) {
 	started := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
