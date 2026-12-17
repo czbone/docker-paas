@@ -3,13 +3,15 @@
 - ステータス: 確定
 - 更新日: 2026-12-16
 
-デプロイ、Rollback、停止は Job です。受付条件、排他、30 分の失敗記録は [Job](../04-technical/job-system.md) です。配置先は [Deployment Target](deployment-target.md) です。
+デプロイ、Rollback、停止、SSL ホスト名の付け替えは Job です。受付条件、排他、30 分の失敗記録は [Job](../04-technical/job-system.md) です。配置先は [Deployment Target](deployment-target.md) です。ホスト名のリストと `publish` の結果は [ドメインとプロキシ](domain-and-proxy.md) です。
 
 ## 作成と再デプロイ
 
 作成は Application、Deployment、`deploy` Job を一つの処理で記録します。再デプロイは、保存済みの定義を複製した Deployment と `deploy` Job を記録します。フォームは詳細画面へ移動します。JSON は `202` と、アプリケーション、Deployment、Job を返します。作成の JSON 成功は `201` です。
 
 Agent は実行直前に Docker 情報を読み、検出結果が `standalone` のときだけ次へ進みます。それ以外、または Docker 情報を読めないときは、clone の前に失敗します。この失敗が残す状態は、ビルド前の失敗と同じです。規則は [Runtime Adapter](runtime-adapter.md) です。
+
+配置先が `local` のとき、起動するコンテナはネットワーク `docker-paas` に入れ、その時点の SSL ホスト名の Traefik ラベルを付けます。
 
 Agent は次の順で実行します。
 

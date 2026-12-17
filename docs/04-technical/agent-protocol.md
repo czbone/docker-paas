@@ -1,7 +1,7 @@
 # Agent 通信
 
 - ステータス: 確定
-- 更新日: 2026-12-16
+- 更新日: 2026-12-17
 
 Agent は Control Plane へアウトバウンドで接続します。ベース URL は `CONTROL_PLANE_URL`、認証は自 Environment の Bearer token です。Control Plane への HTTP クライアントの待ち時間は 60 秒です。
 
@@ -21,7 +21,7 @@ Agent の `id` は Environment とは別に採番します。インストール�
 
 待機中が無ければ 204 です。Agent は 3 秒後に再度取得します。取得に失敗したときも 3 秒後に繰り返します。取得できるのは、その Agent の Environment に属する Job だけです。
 
-取得に成功すると、その Job は `running` になります。種類は `deploy`、`rollback`、`stop` です。`deploy` の payload はアプリケーション ID、Deployment ID、リポジトリ、ブランチ、Dockerfile、両ポート、コンテナ名です。`rollback` の payload はアプリケーション ID、Deployment ID、ローカルタグ、両ポート、コンテナ名です。`stop` の payload はアプリケーション ID とコンテナ名です。
+取得に成功すると、その Job は `running` になります。種類は `deploy`、`rollback`、`stop`、`delete`、`publish` です。`deploy` の payload はアプリケーション ID、Deployment ID、リポジトリ、ブランチ、Dockerfile、両ポート、コンテナ名です。`rollback` の payload はアプリケーション ID、Deployment ID、ローカルタグ、両ポート、コンテナ名です。`stop` の payload はアプリケーション ID とコンテナ名です。`delete` の payload はアプリケーション ID とローカルタグの配列です。`publish` の payload はアプリケーション ID、現在の `image_ref`、付け替え後のホスト名、両ポート、コンテナ名です。
 
 Agent は 1 件を実行し、`POST /api/v1/agent/jobs/{id}/result` で結果を返します。結果は `status`、`error`、`container_id`、`image_ref`、`logs`、必要なとき `observed_status` です。`observed_status=missing` の意味は [デプロイ](../03-specifications/deployment.md) です。他の Environment の Job への結果は 404 `not_found` です。
 

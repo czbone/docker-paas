@@ -25,6 +25,7 @@
 | [03-specifications/runtime-adapter.md](03-specifications/runtime-adapter.md) | 読み取りと Standalone の変更、Capability |
 | [03-specifications/standalone-runtime.md](03-specifications/standalone-runtime.md) | コンテナ、所有確認、観測 |
 | [03-specifications/deployment-target.md](03-specifications/deployment-target.md) | 配置先、ポートの一意範囲、アクセス URL |
+| [03-specifications/domain-and-proxy.md](03-specifications/domain-and-proxy.md) | `local` の配信 URL、管理画面の SSL ホスト名、ACME |
 | [03-specifications/application-management.md](03-specifications/application-management.md) | 入力、一覧、権限 |
 | [03-specifications/deployment.md](03-specifications/deployment.md) | デプロイと停止が残す状態 |
 | [03-specifications/build-system.md](03-specifications/build-system.md) | clone、ビルド、上限 |

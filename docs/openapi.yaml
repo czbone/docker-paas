@@ -299,6 +299,139 @@ paths:
           description: ログインが必要
         "404":
           description: 見つからない
+  /api/v1/applications/{id}/hostnames:
+    post:
+      summary: SSL ホスト名を追加する
+      parameters:
+        - $ref: "#/components/parameters/ApplicationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HostnameBody"
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: "#/components/schemas/HostnameBody"
+      responses:
+        "200":
+          description: 稼働中でない。ホスト名の配列を確定した
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Hostnames"
+        "202":
+          description: 稼働中。publish Job を作った。リストは成功まで変えない
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StopResponse"
+        "303":
+          description: フォームのとき詳細へ移動する
+        "400":
+          description: ホスト名が不正、または配置先が local でない
+        "401":
+          description: ログインが必要
+        "404":
+          description: 見つからない
+        "409":
+          description: ホスト名が使用されている、Job が実行中、または配置先が受け付けない
+  /api/v1/applications/{id}/hostnames/{hostname}:
+    delete:
+      summary: SSL ホスト名を削除する
+      parameters:
+        - $ref: "#/components/parameters/ApplicationId"
+        - $ref: "#/components/parameters/Hostname"
+      responses:
+        "200":
+          description: 稼働中でない。ホスト名の配列を確定した
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Hostnames"
+        "202":
+          description: 稼働中。publish Job を作った。リストは成功まで変えない
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StopResponse"
+        "401":
+          description: ログインが必要
+        "404":
+          description: 見つからない
+        "409":
+          description: Job が実行中、または配置先が受け付けない
+  /api/v1/applications/{id}/hostnames/{hostname}/delete:
+    post:
+      summary: SSL ホスト名を削除するフォーム
+      parameters:
+        - $ref: "#/components/parameters/ApplicationId"
+        - $ref: "#/components/parameters/Hostname"
+      responses:
+        "303":
+          description: 詳細へ移動する
+        "401":
+          description: ログインが必要
+  /api/v1/admin-hostnames:
+    get:
+      summary: 管理画面の SSL ホスト名
+      responses:
+        "200":
+          description: ホスト名の配列。既定の HTTP 8000 は含まない
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Hostnames"
+        "401":
+          description: ログインが必要
+    post:
+      summary: 管理画面の SSL ホスト名を追加する
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HostnameBody"
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: "#/components/schemas/HostnameBody"
+      responses:
+        "201":
+          description: リストと Traefik のファイル設定の両方を更新した
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Hostnames"
+        "303":
+          description: フォームのとき設定へ移動する
+        "400":
+          description: ホスト名が不正
+        "401":
+          description: ログインが必要
+        "409":
+          description: ホスト名が使用されている
+  /api/v1/admin-hostnames/{hostname}:
+    delete:
+      summary: 管理画面の SSL ホスト名を削除する
+      parameters:
+        - $ref: "#/components/parameters/Hostname"
+      responses:
+        "204":
+          description: リストと Traefik のファイル設定の両方を更新した
+        "401":
+          description: ログインが必要
+        "404":
+          description: 見つからない
+  /api/v1/admin-hostnames/{hostname}/delete:
+    post:
+      summary: 管理画面の SSL ホスト名を削除するフォーム
+      parameters:
+        - $ref: "#/components/parameters/Hostname"
+      responses:
+        "303":
+          description: 設定へ移動する
+        "401":
+          description: ログインが必要
   /api/v1/deployments/{id}:
     get:
       summary: Deployment の状態
@@ -411,6 +544,12 @@ components:
         type: string
     EnvironmentId:
       name: id
+      in: path
+      required: true
+      schema:
+        type: string
+    Hostname:
+      name: hostname
       in: path
       required: true
       schema:
@@ -593,7 +732,7 @@ components:
           type: string
         type:
           type: string
-          enum: [deploy, rollback, stop, delete]
+          enum: [deploy, rollback, stop, delete, publish]
         status:
           type: string
           enum: [queued, running, succeeded, failed]
@@ -628,6 +767,11 @@ components:
         rollback_image_ref:
           type: string
           description: 戻す対象のローカルタグ。無いときは空
+        hostnames:
+          type: array
+          items:
+            type: string
+          description: 保存済みの SSL ホスト名。HTTP の既定 URL は含まない
     DeployResponse:
       type: object
       properties:
@@ -699,7 +843,22 @@ components:
           type: string
         observed_status:
           type: string
-          description: deploy の失敗でコンテナを削除済みのとき missing。省略または空は、アプリケーションの観測状態を変えない
+          description: deploy、rollback、publish の失敗でコンテナを削除済みのとき missing。省略または空は、アプリケーションの観測状態を変えない
+    HostnameBody:
+      type: object
+      additionalProperties: false
+      required: [hostname]
+      properties:
+        hostname:
+          type: string
+    Hostnames:
+      type: object
+      required: [hostnames]
+      properties:
+        hostnames:
+          type: array
+          items:
+            type: string
     StopResponse:
       type: object
       properties:

@@ -37,9 +37,11 @@
 - 直前に起動できたローカルイメージへ、明示的に Rollback できる。
 - コンテナを停止して削除できる。
 - 停止が成功したアプリケーションは、記録とローカルイメージを削除できる。
-- 状態、Health、ログの末尾を表示できる。配置先が `local` のときはアクセス URL も表示できる。
+- 状態、Health、ログの末尾を表示できる。配置先が `local` のときは、HTTP のホストとホストポートを表示できる。
+- 配置先が `local` のアプリケーションへ、作成後に SSL 用のホスト名を追加し、削除できる。
+- 管理画面の設定で、SSL 用のホスト名を追加し、削除できる。既定の入口は HTTP の 8000 番のままである。
 - 同一アプリケーションに待機中または実行中の処理があるあいだは、次のデプロイ、Rollback、停止を受け付けない。
 
 ## この範囲に含めないもの
 
-Redis、Container Registry、Build Worker、環境変数と Secret、Traefik、Swarm へのデプロイ、Swarm の Service、Stack、Node、Task の閲覧、1 つのアプリケーションの複数配置、Organization / Project、非公開リポジトリ、Webhook、Compose による複数コンテナ、テンプレート、バックアップ、監査ログ、ロール分割、mTLS、Health 異常時の自動 Rollback と外部検査。
+Redis、Container Registry、Build Worker、環境変数と Secret、追加 Environment の Traefik、DNS-01、ワイルドカード証明書、Swarm へのデプロイ、Swarm の Service、Stack、Node、Task の閲覧、1 つのアプリケーションの複数配置、Organization / Project、非公開リポジトリ、Webhook、Compose による複数コンテナ、テンプレート、バックアップ、監査ログ、ロール分割、mTLS、Health 異常時の自動 Rollback と外部検査。

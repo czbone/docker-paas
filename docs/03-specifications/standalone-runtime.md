@@ -1,7 +1,7 @@
 # Standalone ランタイム
 
 - ステータス: 確定
-- 更新日: 2026-12-16
+- 更新日: 2026-12-17
 
 この確定範囲が操作するのは、単一の Docker コンテナだけです。Swarm Service、Task、Stack、Node は作りません。コンテナの Inspect、起動、削除は Standalone Adapter だけが行い、検出結果が `standalone` のときだけです。入口は [Runtime Adapter](runtime-adapter.md) です。
 
@@ -12,8 +12,9 @@
 | 名前 | `docker-paas-app-<application-id>` |
 | イメージ | そのデプロイ用のローカルタグ `docker-paas/app-<application-id>:<deployment-id>`。Registry の参照は保存せず、Pull もしない |
 | ポート | コンテナポートを、ホストの指定ポートへ公開する |
+| ネットワーク | 配置先が `local` のときは `docker-paas`。追加 Environment ではこのネットワークに入れない |
 | 再起動 | `unless-stopped` |
-| ラベル | `docker-paas.managed=true`、`docker-paas.application-id`、`docker-paas.deployment-id` |
+| ラベル | `docker-paas.managed=true`、`docker-paas.application-id`、`docker-paas.deployment-id`。配置先が `local` で SSL ホスト名があるときは、そのホスト名ごとの Traefik ラベルを加える |
 
 ## 所有確認
 
@@ -49,6 +50,10 @@ Heartbeat は、Observed State が `running` のときだけ、コンテナ一�
 ## Rollback の起動
 
 Rollback は、保存済みのローカルタグでコンテナを作ります。新しいイメージは作りません。Agent は、削除の前にそのタグが Engine にあることを確認します。無いときは削除しません。あるときは、所有確認のあと削除し、デプロイと同じポートとラベルで起動します。ラベルの `docker-paas.deployment-id` は、その Rollback の Deployment ID です。
+
+## 公開ラベルの付け替え
+
+`publish` は、配置先が `local` で Observed State が `running` のとき、SSL ホスト名の追加と削除が作る Job です。clone もビルドもしません。削除の前に `image_ref` が Engine にあることを確認します。規則は [ドメインとプロキシ](domain-and-proxy.md) です。
 
 ## この Engine 上のビルド
 

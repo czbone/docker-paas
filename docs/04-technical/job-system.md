@@ -9,15 +9,15 @@ Job は PostgreSQL に保存します。Redis などの別キューは使いま�
 
 `queued` で作成し、取得で `running`、結果で `succeeded` または `failed` になります。完了した Job へ同じ結果を再度報告しても、内容は変えず成功にします。報告できるのは、その Job の Environment の Agent だけです。`running` 以外の未完了へ結果を報告することは拒否します。
 
-`deploy` または `rollback` の取得時、対応する Deployment が `queued` なら `running` にします。`delete` は、そのアプリケーションのローカルイメージを消します。成功したときだけ、Control Plane がアプリケーションの行を消します。
+`deploy` または `rollback` の取得時、対応する Deployment が `queued` なら `running` にします。`delete` は、そのアプリケーションのローカルイメージを消します。成功したときだけ、Control Plane がアプリケーションの行を消します。`publish` は、配置先が `local` の稼働中アプリケーションの SSL ホスト名を付け替えます。成功したときだけ、ホスト名のリストを確定します。規則は [ドメインとプロキシ](../03-specifications/domain-and-proxy.md) です。
 
 ## 排他
 
-同一アプリケーションに `queued` または `running` の Job があるあいだは、次のデプロイ、Rollback、停止、削除を 409 `job_active` で拒否します。失敗または成功のあとは、再デプロイ、Rollback、停止を受け付けます。自動再試行はしません。`unhealthy` では Job を作りません。
+同一アプリケーションに `queued` または `running` の Job があるあいだは、次のデプロイ、Rollback、停止、削除、SSL ホスト名の追加と削除を 409 `job_active` で拒否します。失敗または成功のあとは、再デプロイ、Rollback、停止、ホスト名の追加と削除を受け付けます。自動再試行はしません。`unhealthy` では Job を作りません。
 
 アプリケーションは 1 つの Environment に紐づきます。他の Environment の未接続や実行方式の不一致は、対象 Environment のデプロイ、Rollback、停止を拒否しません。他の Environment の Agent は、その Job を取得しません。
 
-作成、再デプロイ、Rollback、停止、削除、Hello、Heartbeat、Job 取得は、単一のアドバイザリロックを取ります。これは同時更新を直列化するための短いロックです。アプリケーションの作成は、このロックの中で既存の名前とホストポートを読んでから挿入します。同じ名前、または同じ Environment の同じホストポートは、挿入の前に拒否します。片方の Environment の障害状態を、他方の拒否理由にはしません。
+作成、再デプロイ、Rollback、停止、削除、SSL ホスト名の追加と削除、管理画面のホスト名の追加と削除、Hello、Heartbeat、Job 取得は、単一のアドバイザリロックを取ります。これは同時更新を直列化するための短いロックです。アプリケーションの作成は、このロックの中で既存の名前とホストポートを読んでから挿入します。同じ名前、または同じ Environment の同じホストポートは、挿入の前に拒否します。ホスト名は、アプリケーションと管理画面の既存行を読んでから挿入します。片方の Environment の障害状態を、他方の拒否理由にはしません。
 
 ## 時間超過
 

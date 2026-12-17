@@ -1,7 +1,7 @@
 # 用語
 
 - ステータス: 確定
-- 更新日: 2026-12-16
+- 更新日: 2026-12-17
 
 | 用語 | 意味 |
 |---|---|
@@ -18,7 +18,9 @@
 | Component | Applicationを構成する論理的な実行要素。Docker ContainerやSwarm Serviceとは別概念 |
 | Application | 利用者が登録したリポジトリとポート、および Desired State と Observed State |
 | Deployment | 1 回のデプロイ要求と、その結果 |
-| Job | Agent が取得して実行する非同期処理。`deploy` または `stop` |
+| Job | Agent が取得して実行する非同期処理。`deploy`、`rollback`、`stop`、`delete`、`publish` |
+| 配信 URL | アプリケーションへ到達する URL のリスト。既定は HTTP のホストとホストポート。SSL 用のホスト名は後から追加する |
+| Traefik | インストール先で 80 と 443 を待ち、保存したホスト名の証明書とルートを扱うプロセス |
 | Desired State | 利用者が要求した状態。`running` または `stopped` |
 | Observed State | Agent が Docker から確認した状態。`running`、`exited`、`missing`、`unknown` |
 | 管理ラベル | Agent がコンテナに付ける `docker-paas.managed` と `docker-paas.application-id` |

@@ -7,7 +7,7 @@
 
 確認は、書き込みと同じトランザクションで行います。同時更新を直列化するロックがある処理では、ロックを取ったあと、書き込みの前に読みます。一意制約や外部キーはスキーマに残します。表と制約は [データベース](database-schema.md) です。
 
-拒否する例は、重複する名前、同じ範囲で予約済みのポート、削除の前提を満たさない状態、参照先が残っている削除です。アプリケーションの名前とホストポートは [アプリケーション](../03-specifications/application-management.md)、Environment の名前は [Docker Environment](../03-specifications/docker-environment.md) です。
+拒否する例は、重複する名前、同じ範囲で予約済みのポート、削除の前提を満たさない状態、参照先が残っている削除、アプリケーションと管理画面のどちらにもあるホスト名です。アプリケーションの名前とホストポートは [アプリケーション](../03-specifications/application-management.md)、Environment の名前は [Docker Environment](../03-specifications/docker-environment.md)、ホスト名は [ドメインとプロキシ](../03-specifications/domain-and-proxy.md) です。
 
 書く前に読みます。
 

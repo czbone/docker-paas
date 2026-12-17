@@ -1,7 +1,7 @@
 # Deployment Target
 
 - ステータス: 確定
-- 更新日: 2026-12-16
+- 更新日: 2026-12-17
 
 Deployment Target は、1 件の Application を 1 件の Docker Environment へ置く配置です。同じ Application を複数の Environment へ同時に置くことはしません。配置先は作成時に選び、その後は変えません。
 
@@ -28,11 +28,11 @@ Deployment Target は、1 件の Application を 1 件の Docker Environment へ
 
 ## ホストポート
 
-ホストポートの一意範囲は、同じ Environment のアプリケーションです。別の Environment では、同じホストポートを使えます。`8000` は、どの Environment でも拒否します。
+ホストポートの一意範囲は、同じ Environment のアプリケーションです。別の Environment では、同じホストポートを使えます。`8000` は、どの Environment でも拒否します。配置先が `local` のときは、`80` と `443` も拒否します。
 
 ## アクセス URL
 
-管理画面は、配置先の名前が `local` のときだけ、開いているホストとホストポートをリンクにします。それ以外の配置先には公開アドレスが無いので、リンクは出さず、Environment の名前とホストポートだけを表示します。Control Plane は URL を組み立てません。
+管理画面は、配置先の名前が `local` のとき、開いているホストとホストポートの HTTP をリストの先頭にします。この 1 件は削除できません。保存した SSL ホスト名は、その後に `https://ホスト名` として足します。管理画面を SSL のホスト名で開いているとき、先頭のホストはそのホスト名です。それ以外の配置先には公開アドレスが無いので、リンクは出さず、Environment の名前とホストポートだけを表示します。Control Plane は HTTP の URL を組み立てません。SSL ホスト名の追加と削除は [ドメインとプロキシ](domain-and-proxy.md) です。
 
 ## この範囲に含めないもの
 

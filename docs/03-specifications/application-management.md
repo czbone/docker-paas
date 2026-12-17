@@ -3,7 +3,7 @@
 - ステータス: 確定
 - 更新日: 2026-12-17
 
-配置先は [Deployment Target](deployment-target.md) です。再デプロイと Rollback は保存済みの定義と配置先を使い、定義の変更は受け付けません。
+配置先は [Deployment Target](deployment-target.md) です。再デプロイと Rollback は保存済みの定義と配置先を使い、リポジトリ、ブランチ、Dockerfile、両ポート、配置先の変更は受け付けません。SSL ホスト名の追加と削除は [ドメインとプロキシ](domain-and-proxy.md) です。
 
 ## 入力
 
@@ -15,7 +15,7 @@
 | リポジトリ | `https://github.com/<owner>/<repo>`。末尾の `.git` と `/` は同じリポジトリとして正規化する |
 | ブランチ | 空ならリモートの既定ブランチ。指定するときは英数字と `.` `_` `/` `-`。長さは 128 まで。`..`、`//`、先頭の `-` と `/`、末尾の `/` は拒否する |
 | Dockerfile | 空なら `Dockerfile`。リポジトリ内の相対パス。長さは 200 まで。絶対パス、`..`、バックスラッシュ、`//` は拒否する |
-| ホストポート | 1〜65535。`8000` は拒否する。アプリケーションごとに一つを予約し、停止しても同じ Environment の他のアプリケーションへは譲らない。一意の範囲は同じ Environment である |
+| ホストポート | 1〜65535。`8000` は拒否する。配置先が `local` のときは `80` と `443` も拒否する。アプリケーションごとに一つを予約し、停止しても同じ Environment の他のアプリケーションへは譲らない。一意の範囲は同じ Environment である |
 | コンテナポート | 1〜65535 |
 | `environment_id` | 配置先の Environment。規則は [Deployment Target](deployment-target.md) |
 
@@ -27,7 +27,7 @@ GitHub 以外のホスト、`www`、認証情報、クエリ、フラグメン�
 
 一覧はログ本文を除きます。詳細はアプリケーション、デプロイ履歴、Job、戻す対象の `rollback_image_ref` を返します。戻すイメージが無いときは空です。ログ API は保存している末尾を返します。末尾は 16000 文字までです。
 
-アプリケーションは `environment_id` と `health_status` を返します。アクセス URL の表示は [Deployment Target](deployment-target.md) です。Control Plane はその URL を組み立てません。
+アプリケーションは `environment_id`、`health_status`、保存した SSL ホスト名の配列を返します。HTTP のアクセス URL は [Deployment Target](deployment-target.md) です。Control Plane はその URL を組み立てません。
 
 ## 状態
 
@@ -37,7 +37,7 @@ Desired State は、作成、再デプロイ、Rollback の要求で `running`�
 
 ## 権限
 
-作成、参照、再デプロイ、Rollback、停止、削除、ログ参照は、ログインした管理者が行います。未ログインは 401 です。
+作成、参照、再デプロイ、Rollback、停止、削除、ログ参照、SSL ホスト名の追加と削除は、ログインした管理者が行います。未ログインは 401 です。
 
 ## エラー
 

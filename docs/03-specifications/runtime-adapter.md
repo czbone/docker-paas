@@ -3,7 +3,7 @@
 - ステータス: 確定
 - 更新日: 2026-12-17
 
-Docker Engine API を呼ぶのは Agent だけです。Control Plane は Docker を呼ばず、保存済みの Environment から Capability を計算して、デプロイ、Rollback、停止を受け付けるかを決めます。
+コンテナの作成と削除で Docker Engine API を呼ぶのは Agent だけです。Control Plane は Docker を呼ばず、保存済みの Environment から Capability を計算して、デプロイ、Rollback、停止、稼働中の SSL ホスト名の付け替えを受け付けるかを決めます。Traefik がインストール先の Socket を読む規則は [ドメインとプロキシ](domain-and-proxy.md) です。
 
 この確定範囲の操作は、単一コンテナだけです。Compose、Swarm の Service、Task、Stack、Node は扱いません。表名 `docker_environments` は維持します。配置先は [Deployment Target](deployment-target.md) です。
 
@@ -55,6 +55,6 @@ Capability は保存しません。`deploy` と `stop` は、同じ判定の結�
 
 行が無いときは、両方偽です。このときのデプロイ、Rollback、停止は 404 `not_found` です。行があり `fresh` でないときは、両方偽です。このときのデプロイ、Rollback、停止は 409 `agent_offline` です。`fresh` でも上記を満たさないときは、両方偽です。このときのデプロイ、Rollback、停止は 409 `mode_mismatch` です。戻すイメージが無いときの `nothing_to_rollback` は、この判定とは別です。
 
-作成、再デプロイ、Rollback は `deploy`、停止は `stop` を見ます。管理 UI はこの値でボタンを無効にし、未接続、実行方式の不一致、未確認の理由を表示します。API は画面とは別に、同じ判定で拒否します。
+作成、再デプロイ、Rollback、稼働中の SSL ホスト名の追加と削除は `deploy`、停止は `stop` を見ます。ホスト名の規則は [ドメインとプロキシ](domain-and-proxy.md) です。管理 UI はこの値でボタンを無効にし、未接続、実行方式の不一致、未確認の理由を表示します。API は画面とは別に、同じ判定で拒否します。
 
 `GET /api/v1/docker-environments` と `GET /api/v1/platform-environments` の各要素は、`capabilities.deploy` と `capabilities.stop` を含みます。

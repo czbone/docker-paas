@@ -24,20 +24,27 @@ JSON の本文は 1 MiB までです。未知のフィールドは拒否し、40
 | 同じ削除のフォーム | `POST /api/v1/platform-environments/{id}/delete` | 303 で `/environments` |
 | アプリ一覧 | `GET /api/v1/applications` | 200。ログ本文は空 |
 | 作成 | `POST /api/v1/applications` | JSON は 201 と `DeployResponse`。フォームは詳細へ 303 |
-| 詳細 | `GET /api/v1/applications/{id}` | 200。アプリ、直近の Deployment、直近 20 件の Job、`rollback_image_ref` |
+| 詳細 | `GET /api/v1/applications/{id}` | 200。アプリ、直近の Deployment、直近 20 件の Job、`rollback_image_ref`、`hostnames` |
 | 再デプロイ | `POST /api/v1/applications/{id}/deployments` | JSON は 202 と `DeployResponse`。フォームは詳細へ 303 |
 | Rollback | `POST /api/v1/applications/{id}/rollback` | JSON は 202 と `DeployResponse`。フォームは詳細へ 303 |
 | 停止 | `POST /api/v1/applications/{id}/stop` | JSON は 202 と `StopResponse`（`job`）。フォームは詳細へ 303 |
 | 削除 | `DELETE /api/v1/applications/{id}` | JSON は 202 と `job` |
 | 同じ削除のフォーム | `POST /api/v1/applications/{id}/delete` | 303 で詳細 |
 | ログ | `GET /api/v1/applications/{id}/logs` | 200 |
+| SSL ホスト名の追加 | `POST /api/v1/applications/{id}/hostnames` | 稼働中の JSON は 202 と Job。それ以外の JSON は 200 とホスト名の配列。フォームは詳細へ 303。本文は `hostname` |
+| SSL ホスト名の削除 | `DELETE /api/v1/applications/{id}/hostnames/{hostname}` | 稼働中は 202 と Job。それ以外は 200 とホスト名の配列 |
+| 同じ削除のフォーム | `POST /api/v1/applications/{id}/hostnames/{hostname}/delete` | 303 で詳細 |
+| 管理画面の SSL ホスト名一覧 | `GET /api/v1/admin-hostnames` | 200 と配列 |
+| 管理画面の SSL ホスト名の追加 | `POST /api/v1/admin-hostnames` | JSON は 201 と配列。本文は `hostname`。フォームは設定へ 303 |
+| 管理画面の SSL ホスト名の削除 | `DELETE /api/v1/admin-hostnames/{hostname}` | JSON は 204 |
+| 同じ削除のフォーム | `POST /api/v1/admin-hostnames/{hostname}/delete` | 303 で設定 |
 | Deployment | `GET /api/v1/deployments/{id}` | 200 |
 
 `GET /api/v1/docker-environments` は、`GET /api/v1/platform-environments` と同じ一覧です。このパスは維持し、削除予定にはしません。各要素は `capabilities.deploy` と `capabilities.stop` を含みます。どちらも真なのは、`fresh` であり、`status` が `connected` であり、登録した実行方式と検出結果がどちらも `standalone` のときだけです。判定は [Runtime Adapter](../03-specifications/runtime-adapter.md) です。
 
 登録の JSON 成功は 201 です。応答の `agent_token` はこのときだけ含めます。詳細と一覧には含めません。フォームから登録する場合、管理 UI がこの JSON を受け、トークンをクエリに載せずに一度だけ表示します。名前の規則と削除の拒否は [Docker Environment](../03-specifications/docker-environment.md) です。
 
-作成、Rollback、ログインは JSON と `application/x-www-form-urlencoded` を受けます。Environment の登録は JSON だけを受けます。作成の本文には `environment_id` が必要です。
+作成、Rollback、ログイン、SSL ホスト名の追加、管理画面の SSL ホスト名の追加は JSON と `application/x-www-form-urlencoded` を受けます。Environment の登録は JSON だけを受けます。作成の本文には `environment_id` が必要です。ホスト名の規則は [ドメインとプロキシ](../03-specifications/domain-and-proxy.md) です。
 
 ## Agent
 
@@ -50,7 +57,7 @@ JSON の本文は 1 MiB までです。未知のフィールドは拒否し、40
 | Job 取得 | `GET /api/v1/agent/jobs` | 200 と Job。無ければ 204 |
 | 結果 | `POST /api/v1/agent/jobs/{id}/result` | 204。完了済みの再報告も 204 |
 
-結果の `status` は `succeeded` または `failed` です。`observed_status` は、`deploy` または `rollback` が削除済みで未起動の失敗のとき `missing` です。省略または空のときは、アプリケーションの Observed State を変えません。
+結果の `status` は `succeeded` または `failed` です。`observed_status` は、`deploy`、`rollback`、`publish` が削除済みで未起動の失敗のとき `missing` です。省略または空のときは、アプリケーションの Observed State を変えません。`publish` の成功のときだけ、ホスト名のリストを payload の内容で確定します。
 
 ## 共通の拒否
 
@@ -65,6 +72,7 @@ JSON の本文は 1 MiB までです。未知のフィールドは拒否し、40
 | `environment_protected` | 409 | 名前 `local` は削除できない |
 | `environment_in_use` | 409 | アプリケーションまたは Job が残っている Environment は削除できない |
 | `port_in_use` | 409 | 同じ Environment でホストポートが使用されている |
+| `hostname_in_use` | 409 | 同じホスト名がアプリケーションまたは管理画面にある |
 | `job_active` | 409 | 実行中の処理が終わるまで待つ |
 | `not_stopped` | 409 | アプリケーションは停止が成功するまで削除できない |
 | `not_found` | 404 | 見つからない |

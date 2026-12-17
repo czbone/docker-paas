@@ -1,7 +1,7 @@
 # 設定
 
 - ステータス: 確定
-- 更新日: 2026-12-16
+- 更新日: 2026-12-17
 
 導入時のファイル配置は [導入構成](../02-architecture/deployment-architecture.md) です。
 
@@ -14,6 +14,7 @@
 | `ADMIN_EMAIL` | いいえ | 初期管理者のメール。空または未設定の既定は `admin@localhost` |
 | `ADMIN_INITIAL_PASSWORD` | 利用者がゼロのとき | 初期パスワード。利用者がいれば未使用 |
 | `HTTP_ADDR` | いいえ | 待受アドレス。Compose では `:8080` |
+| `ACME_EMAIL` | いいえ | Traefik の ACME 連絡用メール。空または未設定のときは証明書を請求しない |
 
 Compose の PostgreSQL は、ユーザー `dockerpaas`、データベース `dockerpaas`、パスワード `POSTGRES_PASSWORD` です。
 

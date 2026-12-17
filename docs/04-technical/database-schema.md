@@ -16,7 +16,7 @@
 | `applications` | 定義、Desired State、Observed State、`health_status`、コンテナ ID、Image Ref、ログ末尾、所属 Environment。名前は一意。ホストポートは同じ Environment 内で一意で、1〜65535 |
 | `deployment_targets` | Application と Environment の配置。`application_id` は一意。Environment の削除は `RESTRICT`。アプリケーションの削除で消える |
 | `deployments` | デプロイまたは Rollback の要求と結果。状態は `queued`、`running`、`succeeded`、`failed`。`action` は `deploy` または `rollback` |
-| `jobs` | Agent が取得する処理。種類は `deploy`、`rollback`、`stop`、`delete`。状態は Deployment と同じ 4 つ。所属 Environment を持つ。`payload` と `result` は JSON |
+| `jobs` | Agent が取得する処理。現在の SQL の種類は `deploy`、`rollback`、`stop`、`delete`。状態は Deployment と同じ 4 つ。所属 Environment を持つ。`payload` と `result` は JSON。`publish` は次のマイグレーションで加える |
 
 `docker_environments` と `agents` が、この範囲の正本の表名です。`platform_environments` への改名はしません。`docker_environments` は共通管理モデル上の Docker Platform Environment に相当する名前です。この範囲では Organization、Project、Application Environment は実装しません。Deployment Target は `deployment_targets` です。
 
@@ -75,9 +75,21 @@ Desired State は `running` または `stopped` です。Observed State にデ�
 - `deployments (application_id, created_at DESC)`
 - `jobs (status, created_at)`
 - `jobs (environment_id, status, created_at)`
-- アプリケーションを削除すると、その Deployment Target、Deployment、Job も削除されます。削除を受け付ける条件は [アプリケーション](../03-specifications/application-management.md) です。
+- アプリケーションを削除すると、その Deployment Target、Deployment、Job、SSL ホスト名も削除されます。削除を受け付ける条件は [アプリケーション](../03-specifications/application-management.md) です。SSL ホスト名の表は、次のマイグレーションで追加します。
 - Environment を削除すると Agent も削除されます。アプリケーションまたは Job が残る Environment は、API が削除を拒否します。外部キーも `RESTRICT` です。
+
+## 次のマイグレーションで追加するもの
+
+SSL ホスト名は、次の 2 表です。SQL ファイルは実装時に追加します。この節を書いた時点では、上の正本のファイル一覧に含めていません。
+
+`application_hostnames` は、アプリケーションに保存した SSL ホスト名です。`hostname` は一意です。アプリケーションの削除で消えます。HTTP の既定 URL は列にしません。
+
+`admin_hostnames` は、管理画面の設定に保存した SSL ホスト名です。`hostname` は一意です。
+
+ホスト名は 2 表を通して一意です。追加の前に両方を読み、どちらかにあれば拒否します。API は一意制約違反を拒否理由にしません。
+
+`jobs` の種類に `publish` を加えます。`publish` の Job が残っているときは、種類を戻す逆 SQL を使わず、PostgreSQL のボリュームをその適用前の状態へ復元します。
 
 ## このスキーマがまだ持たないもの
 
-Secret の暗号文、監査ログ、Registry のイメージ参照、Swarm の Node や Service の表。1 つのアプリケーションに複数の Deployment Target を持たせることはしません。
+Secret の暗号文、監査ログ、Registry のイメージ参照、Swarm の Node や Service の表。1 つのアプリケーションに複数の Deployment Target を持たせることはしません。利用者の証明書ファイル、DNS-01 の資格情報も持ちません。

@@ -1,15 +1,15 @@
 # Stage 1: 単一サーバーへの導入
 
 - ステータス: 確定
-- 更新日: 2026-12-09
+- 更新日: 2026-12-17
 
 この文書は、最初に動かす範囲の導入手順です。目的、構成、アプリケーションの規則、API は [確定資料の索引](README.md) にあります。Docker Standalone と Swarm を同じ基盤で扱う全体像は設計案のままで、[planning/docker-standalone-swarm-platform-spec.md](../planning/docker-standalone-swarm-platform-spec.md) にあります。
 
 ## この段階の範囲
 
-Linux サーバーへこのシステムを入れ、管理画面から公開 GitHub リポジトリを指定して、その Dockerfile でコンテナを起動します。管理画面だけをホストの `8000` 番で公開します。
+Linux サーバーへこのシステムを入れ、管理画面から公開 GitHub リポジトリを指定して、その Dockerfile でコンテナを起動します。管理画面はホストの `8000` 番で待ちます。Traefik は `80` と `443` で待ちます。SSL ホスト名の規則は [ドメインとプロキシ](03-specifications/domain-and-proxy.md) です。
 
-Redis、別の Container Registry、Traefik、Swarm へのデプロイ、複数 Environment、Organization / Project、非公開リポジトリ、Webhook、Compose による複数コンテナ、テンプレート、バックアップはこの段階に含めません。
+Redis、別の Container Registry、Swarm へのデプロイ、Organization / Project、非公開リポジトリ、Webhook、Compose による複数コンテナ、テンプレート、バックアップはこの段階に含めません。
 
 ## サーバーへの導入
 
@@ -49,7 +49,7 @@ docker compose -f deploy/compose.yaml --env-file .env up --build
 
 `deploy/env.example` のパスワードは開発用です。サーバーでは `deploy/install.sh` が生成した秘密情報を使います。
 
-管理画面は `http://127.0.0.1:8000` です。
+管理画面の既定の入口は `http://127.0.0.1:8000` です。`ACME_EMAIL` が空のときは、Traefik は証明書を請求しません。
 
 ## サンプル
 
