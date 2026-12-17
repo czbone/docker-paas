@@ -214,6 +214,26 @@ paths:
           description: 見つからない
         "409":
           description: 実行できない状態
+  /api/v1/applications/{id}/rollback:
+    post:
+      summary: 直前に起動できたローカルイメージへ戻す
+      parameters:
+        - $ref: "#/components/parameters/ApplicationId"
+      responses:
+        "202":
+          description: Rollback の Job を作成した
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeployResponse"
+        "303":
+          description: フォームのとき詳細へ移動する
+        "401":
+          description: ログインが必要
+        "404":
+          description: 見つからない
+        "409":
+          description: 実行できない状態、または戻すイメージが無い
   /api/v1/applications/{id}/stop:
     post:
       summary: コンテナを停止して削除する
@@ -437,7 +457,8 @@ components:
           description: 登録の成功応答だけに含める。再表示しない
     ApplicationCreate:
       type: object
-      required: [name, repo_url, host_port, container_port]
+      additionalProperties: false
+      required: [name, repo_url, host_port, container_port, environment_id]
       properties:
         name:
           type: string
@@ -451,6 +472,8 @@ components:
           type: integer
         container_port:
           type: integer
+        environment_id:
+          type: string
     Application:
       type: object
       properties:
@@ -468,11 +491,16 @@ components:
           type: integer
         container_port:
           type: integer
+        environment_id:
+          type: string
         desired_state:
           type: string
           enum: [running, stopped]
         observed_status:
           type: string
+        health_status:
+          type: string
+          enum: [none, starting, healthy, unhealthy]
         container_id:
           type: string
         image_ref:
@@ -506,6 +534,9 @@ components:
           type: integer
         container_port:
           type: integer
+        action:
+          type: string
+          enum: [deploy, rollback]
         status:
           type: string
           enum: [queued, running, succeeded, failed]
@@ -533,7 +564,7 @@ components:
           type: string
         type:
           type: string
-          enum: [deploy, stop]
+          enum: [deploy, rollback, stop]
         status:
           type: string
           enum: [queued, running, succeeded, failed]
@@ -565,6 +596,9 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Job"
+        rollback_image_ref:
+          type: string
+          description: 戻す対象のローカルタグ。無いときは空
     DeployResponse:
       type: object
       properties:
@@ -612,6 +646,8 @@ components:
                   id:
                     type: string
                   status:
+                    type: string
+                  health:
                     type: string
                   logs:
                     type: string

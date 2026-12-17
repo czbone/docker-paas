@@ -38,6 +38,9 @@ func (stubBackend) GetApplication(context.Context, string) (store.ApplicationDet
 func (stubBackend) Redeploy(context.Context, string) (store.Application, store.Deployment, store.Job, error) {
 	return store.Application{}, store.Deployment{}, store.Job{}, store.ErrNotFound
 }
+func (stubBackend) Rollback(context.Context, string) (store.Application, store.Deployment, store.Job, error) {
+	return store.Application{}, store.Deployment{}, store.Job{}, store.ErrNotFound
+}
 func (stubBackend) StopApplication(context.Context, string) (store.Job, error) {
 	return store.Job{}, store.ErrNotFound
 }

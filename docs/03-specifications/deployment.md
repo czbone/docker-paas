@@ -1,9 +1,9 @@
 # デプロイ
 
 - ステータス: 確定
-- 更新日: 2026-12-15
+- 更新日: 2026-12-16
 
-デプロイと停止は Job です。受付条件、排他、30 分の失敗記録は [Job](../04-technical/job-system.md) です。
+デプロイ、Rollback、停止は Job です。受付条件、排他、30 分の失敗記録は [Job](../04-technical/job-system.md) です。配置先は [Deployment Target](deployment-target.md) です。
 
 ## 作成と再デプロイ
 
@@ -33,7 +33,23 @@ Agent は次の順で実行します。
 
 Image Ref は、起動できたデプロイだけが更新します。削除後に起動できなかったイメージへは置き換えません。
 
-Agent は、削除成功後の起動失敗のときだけ、Job 結果の `observed_status` に `missing` を載せます。それ以外の失敗では `observed_status` を空にします。Control Plane は、`deploy` が失敗し、かつ `observed_status` が `missing` のときだけ、Observed State とコンテナ ID をそのように更新します。
+Agent は、削除成功後の起動失敗のときだけ、Job 結果の `observed_status` に `missing` を載せます。それ以外の失敗では `observed_status` を空にします。Control Plane は、`deploy` または `rollback` が失敗し、かつ `observed_status` が `missing` のときだけ、Observed State とコンテナ ID をそのように更新します。
+
+## Rollback
+
+Rollback は、成功した Deployment のうち、アプリケーションの現在の `image_ref` と異なり、最も新しいローカルタグを対象にします。`image_ref` が空の成功は対象にしません。対象が無いときは Deployment と Job を作らず、409 `nothing_to_rollback` です。
+
+受付はデプロイと同じです。JSON は `202` と、アプリケーション、Deployment、Job を返します。フォームは詳細画面へ移動します。Deployment の `action` は `rollback` です。要求の時点で Desired State は `running` になります。
+
+Agent は clone もビルドもしません。対象イメージが配置先の Engine に無いときは、コンテナを削除せずに失敗します。この失敗はビルド前の失敗と同じ状態を残します。イメージがあるときは、所有確認に成功した既存コンテナを削除し、そのイメージで起動します。
+
+| 結果 | Desired State | Observed State | コンテナ ID | Image Ref |
+|---|---|---|---|---|
+| 成功 | `running` | `running` | 新しい ID | 戻したイメージ |
+| イメージが無い、または削除の失敗 | 変えない。要求で `running` にした値は戻さない | 変えない | 変えない | 変えない |
+| 削除に成功したあとの起動失敗 | 変えない | `missing` | 空 | 最後に起動できた値のまま |
+
+`unhealthy` を理由に Rollback を自動では始めません。
 
 ## 停止
 
@@ -41,4 +57,4 @@ Agent は、削除成功後の起動失敗のときだけ、Job 結果の `obser
 
 ## Deployment の状態
 
-`queued`、`running`、`succeeded`、`failed` です。Job の取得で `running`、結果の報告で `succeeded` または `failed` になります。30 分を超えた実行中 Job は、Deployment も `failed` にし、エラーは「処理が時間内に完了しませんでした」です。
+状態は `queued`、`running`、`succeeded`、`failed` です。`action` は `deploy` または `rollback` です。再デプロイと作成の `action` は `deploy` です。Job の取得で `running`、結果の報告で `succeeded` または `failed` になります。30 分を超えた実行中 Job は、対応する Deployment も `failed` にし、エラーは「処理が時間内に完了しませんでした」です。

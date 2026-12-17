@@ -3,16 +3,17 @@
 - ステータス: 確定
 - 更新日: 2026-12-16
 
-Docker Engine API を呼ぶのは Agent だけです。Control Plane は Docker を呼ばず、保存済みの Environment から Capability を計算して、デプロイと停止を受け付けるかを決めます。
+Docker Engine API を呼ぶのは Agent だけです。Control Plane は Docker を呼ばず、保存済みの Environment から Capability を計算して、デプロイ、Rollback、停止を受け付けるかを決めます。
 
-この確定範囲の操作は、単一コンテナだけです。Compose、Swarm の Service、Task、Stack、Node は扱いません。表名 `docker_environments` は維持します。アプリケーションの配置先は `local` だけです。
+この確定範囲の操作は、単一コンテナだけです。Compose、Swarm の Service、Task、Stack、Node は扱いません。表名 `docker_environments` は維持します。配置先は [Deployment Target](deployment-target.md) です。
 
 ## 操作の区分
 
 共通の読み取りは、次です。
 
 - Docker 情報の取得
-- 管理対象コンテナの一覧
+- 管理対象コンテナの一覧。状態に加え、Docker が返す Health を含みます
+- イメージの存在確認。Rollback が削除する前に使います
 - コンテナログの取得
 
 Hello と Heartbeat は、検出結果が `standalone` でなくても読み取りを行います。検出には Docker 情報が必要です。一覧があるときの Observed State の更新は、その Agent の Environment に紐づくアプリケーションだけです。規則は [Docker Environment](docker-environment.md) です。
@@ -29,9 +30,9 @@ Swarm 用の Adapter はありません。Service、Task、Stack、Node の API 
 
 ## 実行直前の判定
 
-Agent は `deploy` と `stop` の実行直前に Docker 情報を読みます。検出結果が `standalone` のときだけ、ビルドと変更操作に進みます。検出の対応は [実行方式](../02-architecture/runtime-architecture.md) です。
+Agent は `deploy`、`rollback`、`stop` の実行直前に Docker 情報を読みます。検出結果が `standalone` のときだけ、ビルドと変更操作に進みます。`rollback` はビルドしません。検出の対応は [実行方式](../02-architecture/runtime-architecture.md) です。
 
-それ以外のとき、および Docker 情報を読めないときは、clone の前に Job を失敗させます。Desired State、Observed State、コンテナ ID、Image Ref は変えません。`observed_status` は空です。
+それ以外のとき、および Docker 情報を読めないときは、clone や削除の前に Job を失敗させます。Desired State、Observed State、コンテナ ID、Image Ref は変えません。`observed_status` は空です。
 
 | 条件 | Job のエラー |
 |---|---|
@@ -51,8 +52,8 @@ Capability は保存しません。`deploy` と `stop` は、同じ判定の結�
 - 登録した実行方式が `standalone` である
 - 検出結果が `standalone` である
 
-行が無い、または `fresh` でないときは、両方偽です。このときのデプロイと停止は 409 `agent_offline` です。`fresh` でも上記を満たさないときは、両方偽です。このときのデプロイと停止は 409 `mode_mismatch` です。新しい `code` は追加しません。
+行が無いときは、両方偽です。このときのデプロイ、Rollback、停止は 404 `not_found` です。行があり `fresh` でないときは、両方偽です。このときのデプロイ、Rollback、停止は 409 `agent_offline` です。`fresh` でも上記を満たさないときは、両方偽です。このときのデプロイ、Rollback、停止は 409 `mode_mismatch` です。戻すイメージが無いときの `nothing_to_rollback` は、この判定とは別です。
 
-作成と再デプロイは `deploy`、停止は `stop` を見ます。管理 UI はこの値でボタンを無効にし、未接続、実行方式の不一致、未確認の理由を表示します。API は画面とは別に、同じ判定で拒否します。
+作成、再デプロイ、Rollback は `deploy`、停止は `stop` を見ます。管理 UI はこの値でボタンを無効にし、未接続、実行方式の不一致、未確認の理由を表示します。API は画面とは別に、同じ判定で拒否します。
 
 `GET /api/v1/docker-environments` と `GET /api/v1/platform-environments` の各要素は、`capabilities.deploy` と `capabilities.stop` を含みます。

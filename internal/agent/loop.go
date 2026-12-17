@@ -49,6 +49,7 @@ type heartbeatContainer struct {
 	Name          string `json:"name"`
 	ID            string `json:"id"`
 	Status        string `json:"status"`
+	Health        string `json:"health"`
 	Logs          string `json:"logs"`
 	ApplicationID string `json:"application_id"`
 }
@@ -240,6 +241,7 @@ func (a *Agent) heartbeat(ctx context.Context) {
 				Name:          item.Name,
 				ID:            item.ID,
 				Status:        item.Status,
+				Health:        item.Health,
 				Logs:          tailText(item.Logs, 8000),
 				ApplicationID: item.ApplicationID,
 			})
@@ -267,25 +269,33 @@ func (a *Agent) execute(ctx context.Context, job *remoteJob) {
 	defer cancel()
 	result := Result{Status: "failed", Error: "未対応のジョブです"}
 	switch job.Type {
-	case "deploy", "stop":
+	case "deploy", "rollback", "stop":
 		if refused, blocked := a.refuseChange(jobCtx); blocked {
 			result = refused
 			break
 		}
-		if job.Type == "deploy" {
+		switch job.Type {
+		case "deploy":
 			var payload jobspec.Deploy
 			if err := json.Unmarshal(job.Payload, &payload); err != nil {
 				result = failedResult("ジョブの内容を読めませんでした", "")
 			} else {
 				result = a.runner.Deploy(jobCtx, payload)
 			}
-			break
-		}
-		var payload jobspec.Stop
-		if err := json.Unmarshal(job.Payload, &payload); err != nil {
-			result = failedResult("ジョブの内容を読めませんでした", "")
-		} else {
-			result = a.runner.Stop(jobCtx, payload)
+		case "rollback":
+			var payload jobspec.Rollback
+			if err := json.Unmarshal(job.Payload, &payload); err != nil {
+				result = failedResult("ジョブの内容を読めませんでした", "")
+			} else {
+				result = a.runner.Rollback(jobCtx, payload)
+			}
+		default:
+			var payload jobspec.Stop
+			if err := json.Unmarshal(job.Payload, &payload); err != nil {
+				result = failedResult("ジョブの内容を読めませんでした", "")
+			} else {
+				result = a.runner.Stop(jobCtx, payload)
+			}
 		}
 	}
 	if err := a.client.Result(jobCtx, job.ID, result); err != nil {

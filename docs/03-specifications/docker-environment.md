@@ -3,7 +3,7 @@
 - ステータス: 確定
 - 更新日: 2026-12-16
 
-この文書の `Docker Environment` は、共通管理モデル上の `Docker Platform Environment` を表します。`Application Environment`、`Organization`、`Project`、`Deployment Target` はこの確定範囲には含めません。
+この文書の `Docker Environment` は、共通管理モデル上の `Docker Platform Environment` を表します。`Application Environment`、`Organization`、`Project` はこの確定範囲には含めません。配置は [Deployment Target](deployment-target.md) です。
 
 関連: [実行方式](../02-architecture/runtime-architecture.md)、[Agent 通信](../04-technical/agent-protocol.md)
 
@@ -13,7 +13,7 @@
 
 インストール先の Environment の名前は `local`、登録する実行方式は `standalone` です。これはインストーラの Agent が、`local` が無いときの Hello で作ります。利用者はこの行を追加、改名、削除、実行方式の変更ができません。
 
-利用者は、それ以外の Environment を登録、参照、削除できます。登録時の実行方式は `standalone` です。名前と実行方式は後から変えません。追加した Environment へアプリケーションは配置しません。配置先の選択は、この確定範囲には含めません。
+利用者は、それ以外の Environment を登録、参照、削除できます。登録時の実行方式は `standalone` です。名前と実行方式は後から変えません。追加した Environment も、受付条件を満たせばアプリケーションの配置先にできます。
 
 登録前の追加 Environment は存在しません。`local` も、初回 Hello の前は存在しません。
 
@@ -43,15 +43,15 @@ Agent が報告する値です。
 
 Hello と Heartbeat は、認証された Agent の Environment だけを更新します。他の Environment の `status`、`last_seen_at`、検出結果は変えません。
 
-| 条件 | デプロイと停止 |
+| 条件 | デプロイ、Rollback、停止 |
 |---|---|
 | 対象アプリケーションの Environment が `fresh` であり、`status` が `connected` であり、登録した実行方式と検出結果がどちらも `standalone` | 受け付ける。Capability の `deploy` と `stop` は真 |
 | その Environment の行が無い、または `fresh` でない | 拒否する。Capability は両方偽 |
 | `fresh` であり、上記の受付条件を満たさない | 拒否する。Capability は両方偽 |
 
-このフェーズでアプリケーションが紐づく Environment は `local` だけです。別の Environment が未接続でも、`mode_mismatch` でも、`local` の受付は拒否しません。
+別の Environment が未接続でも、`mode_mismatch` でも、対象 Environment の受付は拒否しません。
 
-Capability は保存しません。一覧と詳細の各要素が `capabilities.deploy` と `capabilities.stop` を返します。管理 UI は、アプリケーションの操作では `local` の値で作成、再デプロイ、停止を無効にします。判定の詳細は [Runtime Adapter](runtime-adapter.md) です。
+Capability は保存しません。一覧と詳細の各要素が `capabilities.deploy` と `capabilities.stop` を返します。管理 UI は、作成では選んだ Environment の値で、再デプロイ、Rollback、停止ではそのアプリケーションの配置先の値で、操作を無効にします。判定の詳細は [Runtime Adapter](runtime-adapter.md) です。
 
 Hello と Heartbeat は、その Environment の `last_seen_at` を更新し、その時点の `status` を書き直します。Heartbeat がコンテナ観測を含むときは、その Environment に紐づくアプリケーションの Observed State だけを更新します。観測の対応は [デプロイ](deployment.md) です。観測配列を省略した Heartbeat は、コンテナの観測値を変えません。空配列は、その Environment の管理対象コンテナが無いという意味です。他の Environment のアプリケーションは `missing` にしません。
 
@@ -78,6 +78,7 @@ Environment の参照、登録、削除はログインした管理者が行い�
 | 同じ名前がある | 409 | `name_in_use` |
 | 名前 `local` の削除 | 409 | `environment_protected` |
 | アプリケーションまたは Job が残っている削除 | 409 | `environment_in_use` |
-| 行が無い、または対象 Environment が `fresh` でない状態でのデプロイまたは停止 | 409 | `agent_offline` |
+| 配置先の行が無い | 404 | `not_found` |
+| 対象 Environment が `fresh` でない状態でのデプロイ、Rollback、停止 | 409 | `agent_offline` |
 | 対象 Environment が `fresh` だが、`status` が `connected` でない、登録した実行方式が `standalone` でない、または検出結果が `standalone` でない | 409 | `mode_mismatch` |
 | 対象が無い | 404 | `not_found` |

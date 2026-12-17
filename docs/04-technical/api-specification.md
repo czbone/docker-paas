@@ -24,8 +24,9 @@ JSON の本文は 1 MiB までです。未知のフィールドは拒否し、40
 | 同じ削除のフォーム | `POST /api/v1/platform-environments/{id}/delete` | 303 で `/environments` |
 | アプリ一覧 | `GET /api/v1/applications` | 200。ログ本文は空 |
 | 作成 | `POST /api/v1/applications` | JSON は 201 と `DeployResponse`。フォームは詳細へ 303 |
-| 詳細 | `GET /api/v1/applications/{id}` | 200。アプリ、直近の Deployment、直近 20 件の Job |
+| 詳細 | `GET /api/v1/applications/{id}` | 200。アプリ、直近の Deployment、直近 20 件の Job、`rollback_image_ref` |
 | 再デプロイ | `POST /api/v1/applications/{id}/deployments` | JSON は 202 と `DeployResponse`。フォームは詳細へ 303 |
+| Rollback | `POST /api/v1/applications/{id}/rollback` | JSON は 202 と `DeployResponse`。フォームは詳細へ 303 |
 | 停止 | `POST /api/v1/applications/{id}/stop` | JSON は 202 と `StopResponse`（`job`）。フォームは詳細へ 303 |
 | ログ | `GET /api/v1/applications/{id}/logs` | 200 |
 | Deployment | `GET /api/v1/deployments/{id}` | 200 |
@@ -34,7 +35,7 @@ JSON の本文は 1 MiB までです。未知のフィールドは拒否し、40
 
 登録の JSON 成功は 201 です。応答の `agent_token` はこのときだけ含めます。詳細と一覧には含めません。フォームから登録する場合、管理 UI がこの JSON を受け、トークンをクエリに載せずに一度だけ表示します。名前の規則と削除の拒否は [Docker Environment](../03-specifications/docker-environment.md) です。
 
-作成とログインは JSON と `application/x-www-form-urlencoded` を受けます。Environment の登録は JSON だけを受けます。
+作成、Rollback、ログインは JSON と `application/x-www-form-urlencoded` を受けます。Environment の登録は JSON だけを受けます。作成の本文には `environment_id` が必要です。
 
 ## Agent
 
@@ -47,19 +48,20 @@ JSON の本文は 1 MiB までです。未知のフィールドは拒否し、40
 | Job 取得 | `GET /api/v1/agent/jobs` | 200 と Job。無ければ 204 |
 | 結果 | `POST /api/v1/agent/jobs/{id}/result` | 204。完了済みの再報告も 204 |
 
-結果の `status` は `succeeded` または `failed` です。`observed_status` は、削除済みで未起動の失敗のとき `missing` です。省略または空のときは、アプリケーションの Observed State を変えません。
+結果の `status` は `succeeded` または `failed` です。`observed_status` は、`deploy` または `rollback` が削除済みで未起動の失敗のとき `missing` です。省略または空のときは、アプリケーションの Observed State を変えません。
 
 ## 共通の拒否
 
 | code | HTTP | 意味 |
 |---|---|---|
 | `credentials` | 401 | メールアドレスまたはパスワードが違う |
-| `agent_offline` | 409 | 対象 Environment の行が無い、または `fresh` でない |
+| `agent_offline` | 409 | 対象 Environment が `fresh` でない |
 | `mode_mismatch` | 409 | 対象 Environment が `fresh` だが、`status` が `connected` でない、登録した実行方式が `standalone` でない、または検出結果が `standalone` でない |
+| `nothing_to_rollback` | 409 | 現在の Image Ref と異なる、成功したローカルタグが無い |
 | `name_in_use` | 409 | Environment の名前が使用されている |
 | `environment_protected` | 409 | 名前 `local` は削除できない |
 | `environment_in_use` | 409 | アプリケーションまたは Job が残っている Environment は削除できない |
-| `port_in_use` | 409 | ホストポートが使用されている |
+| `port_in_use` | 409 | 同じ Environment でホストポートが使用されている |
 | `job_active` | 409 | 実行中の処理が終わるまで待つ |
 | `not_found` | 404 | 見つからない |
 | `invalid` | 400 | 形式が不正 |

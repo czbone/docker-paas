@@ -21,6 +21,7 @@ var (
 	ErrNameInUse            = errors.New("name in use")
 	ErrEnvironmentProtected = errors.New("environment protected")
 	ErrEnvironmentInUse     = errors.New("environment in use")
+	ErrNothingToRollback    = errors.New("nothing to rollback")
 )
 
 // User is an administrator.
@@ -53,8 +54,10 @@ type Application struct {
 	DockerfilePath string     `json:"dockerfile_path"`
 	HostPort       int        `json:"host_port"`
 	ContainerPort  int        `json:"container_port"`
+	EnvironmentID  string     `json:"environment_id"`
 	DesiredState   string     `json:"desired_state"`
 	ObservedStatus string     `json:"observed_status"`
+	HealthStatus   string     `json:"health_status"`
 	ContainerID    string     `json:"container_id"`
 	ImageRef       string     `json:"image_ref"`
 	LogTail        string     `json:"log_tail,omitempty"`
@@ -72,6 +75,7 @@ type Deployment struct {
 	DockerfilePath string     `json:"dockerfile_path"`
 	HostPort       int        `json:"host_port"`
 	ContainerPort  int        `json:"container_port"`
+	Action         string     `json:"action"`
 	Status         string     `json:"status"`
 	ImageRef       string     `json:"image_ref"`
 	ContainerID    string     `json:"container_id"`
@@ -96,9 +100,10 @@ type Job struct {
 
 // ApplicationDetail is the management view of one application.
 type ApplicationDetail struct {
-	Application Application  `json:"application"`
-	Deployments []Deployment `json:"deployments"`
-	Jobs        []Job        `json:"jobs"`
+	Application      Application  `json:"application"`
+	Deployments      []Deployment `json:"deployments"`
+	Jobs             []Job        `json:"jobs"`
+	RollbackImageRef string       `json:"rollback_image_ref"`
 }
 
 // LogView is the stored log tail.
@@ -114,6 +119,7 @@ type ContainerObservation struct {
 	Name          string `json:"name"`
 	ID            string `json:"id"`
 	Status        string `json:"status"`
+	Health        string `json:"health"`
 	Logs          string `json:"logs"`
 	ApplicationID string `json:"application_id"`
 }

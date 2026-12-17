@@ -9,15 +9,15 @@ Job は PostgreSQL に保存します。Redis などの別キューは使いま�
 
 `queued` で作成し、取得で `running`、結果で `succeeded` または `failed` になります。完了した Job へ同じ結果を再度報告しても、内容は変えず成功にします。報告できるのは、その Job の Environment の Agent だけです。`running` 以外の未完了へ結果を報告することは拒否します。
 
-`deploy` の取得時、対応する Deployment が `queued` なら `running` にします。
+`deploy` または `rollback` の取得時、対応する Deployment が `queued` なら `running` にします。
 
 ## 排他
 
-同一アプリケーションに `queued` または `running` の Job があるあいだは、次のデプロイと停止を 409 `job_active` で拒否します。失敗または成功のあとは、再デプロイと停止を受け付けます。自動再試行はしません。
+同一アプリケーションに `queued` または `running` の Job があるあいだは、次のデプロイ、Rollback、停止を 409 `job_active` で拒否します。失敗または成功のあとは、再デプロイ、Rollback、停止を受け付けます。自動再試行はしません。`unhealthy` では Job を作りません。
 
-アプリケーションは 1 つの Environment に紐づきます。この確定範囲では、その Environment は `local` です。他の Environment の未接続や実行方式の不一致は、`local` のデプロイと停止を拒否しません。他の Environment の Agent は、`local` の Job を取得しません。
+アプリケーションは 1 つの Environment に紐づきます。他の Environment の未接続や実行方式の不一致は、対象 Environment のデプロイ、Rollback、停止を拒否しません。他の Environment の Agent は、その Job を取得しません。
 
-作成、再デプロイ、停止、Hello、Heartbeat、Job 取得は、単一のアドバイザリロックを取ります。これは同時更新を直列化するための短いロックです。ホストポートの一意制約と合わせ、同じポートの二重作成を拒みます。片方の Environment の障害状態を、他方の拒否理由にはしません。
+作成、再デプロイ、Rollback、停止、Hello、Heartbeat、Job 取得は、単一のアドバイザリロックを取ります。これは同時更新を直列化するための短いロックです。同じ Environment 内のホストポートの一意制約と合わせ、同じポートの二重作成を拒みます。片方の Environment の障害状態を、他方の拒否理由にはしません。
 
 ## 時間超過
 

@@ -17,3 +17,13 @@ type Stop struct {
 	ApplicationID string `json:"application_id"`
 	ContainerName string `json:"container_name"`
 }
+
+// Rollback is the payload of a rollback job. ImageRef is a local tag already on the engine.
+type Rollback struct {
+	ApplicationID string `json:"application_id"`
+	DeploymentID  string `json:"deployment_id"`
+	ImageRef      string `json:"image_ref"`
+	HostPort      int    `json:"host_port"`
+	ContainerPort int    `json:"container_port"`
+	ContainerName string `json:"container_name"`
+}

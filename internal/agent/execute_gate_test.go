@@ -26,7 +26,9 @@ func TestExecuteRefusesChangeUnlessStandalone(t *testing.T) {
 		{name: "unknown deploy", kind: "deploy", state: "something-else", want: "検出した実行方式が standalone ではないため実行しませんでした"},
 		{name: "uppercase swarm", kind: "deploy", state: "ACTIVE", want: "検出した実行方式が standalone ではないため実行しませんでした"},
 		{name: "info failure", kind: "stop", infoErr: errors.New("down"), want: "Docker の実行方式を確認できないため実行しませんでした"},
+		{name: "swarm rollback", kind: "rollback", state: "active", want: "検出した実行方式が standalone ではないため実行しませんでした"},
 		{name: "standalone deploy enters runner", kind: "deploy", state: "inactive", want: "コンテナ名が不正なため実行しませんでした", enter: true},
+		{name: "standalone rollback rejects a bad image", kind: "rollback", state: "inactive", want: "戻すイメージが不正なため実行しませんでした", enter: true},
 		{name: "standalone stop enters runner", kind: "stop", state: "", want: "コンテナ名が不正なため停止しませんでした", enter: true},
 	}
 	for _, tt := range tests {
@@ -61,7 +63,7 @@ func TestExecuteRefusesChangeUnlessStandalone(t *testing.T) {
 			if posted["status"] != "failed" || posted["error"] != tt.want || posted["observed_status"] != "" {
 				t.Fatalf("result %+v", posted)
 			}
-			if docker.callsContain("build", "remove", "run", "logs") {
+			if docker.callsContain("build", "image", "remove", "run", "logs") {
 				t.Fatalf("mutation calls %v", docker.calls)
 			}
 			if tt.enter && !docker.sawInfo {
@@ -140,6 +142,11 @@ func (d *gateDocker) RemoveContainer(context.Context, string, string) error {
 func (d *gateDocker) RunContainer(context.Context, ContainerSpec) (string, error) {
 	d.calls = append(d.calls, "run")
 	return "", errors.New("run")
+}
+
+func (d *gateDocker) ImageExists(context.Context, string) (bool, error) {
+	d.calls = append(d.calls, "image")
+	return false, nil
 }
 
 func (d *gateDocker) ContainerLogs(context.Context, string) (string, error) {

@@ -3,7 +3,7 @@
 - ステータス: 確定
 - 更新日: 2026-12-16
 
-スキーマの正本は [db/migrations/001_init.sql](../../db/migrations/001_init.sql) と [db/migrations/002_environment_scope.sql](../../db/migrations/002_environment_scope.sql) です。Control Plane は起動時に、未適用の SQL をファイル名順に適用します。
+スキーマの正本は [db/migrations/001_init.sql](../../db/migrations/001_init.sql)、[db/migrations/002_environment_scope.sql](../../db/migrations/002_environment_scope.sql)、[db/migrations/003_deployment_target.sql](../../db/migrations/003_deployment_target.sql) です。Control Plane は起動時に、未適用の SQL をファイル名順に適用します。
 
 ## 表
 
@@ -13,11 +13,14 @@
 | `sessions` | `id` はセッショントークンの SHA-256。利用者の削除で消える。期限は `expires_at` |
 | `docker_environments` | Docker Platform Environment。名前は一意。実行方式は `standalone` または `swarm` |
 | `agents` | Environment に 1 件。Environment の削除で消える。`token_hash` は Bearer token の SHA-256。NULL は未設定。非 NULL は一意 |
-| `applications` | 定義、Desired State、Observed State、コンテナ ID、Image Ref、ログ末尾、所属 Environment。ホストポートは全体で一意で、1〜65535 |
-| `deployments` | デプロイの要求と結果。状態は `queued`、`running`、`succeeded`、`failed` |
-| `jobs` | Agent が取得する処理。種類は `deploy` または `stop`。状態は Deployment と同じ 4 つ。所属 Environment を持つ。`payload` と `result` は JSON |
+| `applications` | 定義、Desired State、Observed State、`health_status`、コンテナ ID、Image Ref、ログ末尾、所属 Environment。ホストポートは同じ Environment 内で一意で、1〜65535 |
+| `deployment_targets` | Application と Environment の配置。`application_id` は一意。Environment の削除は `RESTRICT`。アプリケーションの削除で消える |
+| `deployments` | デプロイまたは Rollback の要求と結果。状態は `queued`、`running`、`succeeded`、`failed`。`action` は `deploy` または `rollback` |
+| `jobs` | Agent が取得する処理。種類は `deploy`、`rollback`、`stop`。状態は Deployment と同じ 4 つ。所属 Environment を持つ。`payload` と `result` は JSON |
 
-`docker_environments` と `agents` が、この範囲の正本の表名です。`platform_environments` への改名はしません。`docker_environments` は共通管理モデル上の Docker Platform Environment に相当する名前です。この範囲では Organization、Project、Application Environment、Deployment Target は実装しません。
+`docker_environments` と `agents` が、この範囲の正本の表名です。`platform_environments` への改名はしません。`docker_environments` は共通管理モデル上の Docker Platform Environment に相当する名前です。この範囲では Organization、Project、Application Environment は実装しません。Deployment Target は `deployment_targets` です。
+
+`deployment_targets.environment_id` と `applications.environment_id` は同じ値です。作成と `003` の移行は、同じ処理で両方を書きます。`003` は、適用時点の各アプリケーションから配置を 1 件作ります。アプリケーションがあるのに配置を作れないときは、適用を失敗させます。
 
 `applications.environment_id` と `jobs.environment_id` は `docker_environments` を参照し、削除は `RESTRICT` です。Job の Environment は、作成時のアプリケーションの Environment と同じです。既存のアプリケーションと Job は、名前 `local` の Environment に紐づけます。アプリケーションがあるのに `local` が無いときは、`002` の適用を失敗させます。
 
@@ -38,16 +41,30 @@ ALTER TABLE agents DROP COLUMN token_hash;
 
 名前 `local` 以外の Environment があるときは、この逆 SQL を使わず、PostgreSQL のボリュームを `002` 適用前の状態へ復元します。
 
-Desired State は `running` または `stopped` です。Observed State にデータベース制約はありません。仕様上の値は `running`、`exited`、`missing`、`unknown` です。未観測の初期値は `unknown` です。
+`003` は列、表、制約の追加と、ホストポートの一意制約の付け替えです。次の逆 SQL で `003` の適用前へ戻せます。別々の Environment が同じホストポートを使っているときは、この逆 SQL を使わず、PostgreSQL のボリュームを `003` 適用前の状態へ復元します。適用器は前進だけなので、この SQL は起動時に実行しません。実行したあとは `schema_migrations` から `003_deployment_target.sql` を削除します。
+
+```sql
+ALTER TABLE jobs DROP CONSTRAINT jobs_type_check;
+ALTER TABLE jobs ADD CONSTRAINT jobs_type_check CHECK (type IN ('deploy', 'stop'));
+ALTER TABLE deployments DROP CONSTRAINT deployments_action_check;
+ALTER TABLE deployments DROP COLUMN action;
+ALTER TABLE applications DROP CONSTRAINT applications_health_status_check;
+ALTER TABLE applications DROP COLUMN health_status;
+DROP TABLE deployment_targets;
+ALTER TABLE applications DROP CONSTRAINT applications_environment_host_port_key;
+ALTER TABLE applications ADD CONSTRAINT applications_host_port_key UNIQUE (host_port);
+```
+
+Desired State は `running` または `stopped` です。Observed State にデータベース制約はありません。仕様上の値は `running`、`exited`、`missing`、`unknown` です。未観測の初期値は `unknown` です。`health_status` は `none`、`starting`、`healthy`、`unhealthy` です。初期値は `none` です。
 
 ## 索引と削除
 
 - `deployments (application_id, created_at DESC)`
 - `jobs (status, created_at)`
 - `jobs (environment_id, status, created_at)`
-- アプリケーションを削除すると、その Deployment と Job も削除されます。この確定範囲に、利用者によるアプリケーション削除はありません。
+- アプリケーションを削除すると、その Deployment Target、Deployment、Job も削除されます。この確定範囲に、利用者によるアプリケーション削除はありません。
 - Environment を削除すると Agent も削除されます。アプリケーションまたは Job が残る Environment は、API が削除を拒否します。外部キーも `RESTRICT` です。
 
 ## このスキーマがまだ持たないもの
 
-Secret の暗号文、監査ログ、Deployment Target、Swarm の Node や Service の表。追加 Environment へのアプリケーション配置は、それを実装するフェーズの確定仕様で定義してから行います。
+Secret の暗号文、監査ログ、Registry のイメージ参照、Swarm の Node や Service の表。1 つのアプリケーションに複数の Deployment Target を持たせることはしません。

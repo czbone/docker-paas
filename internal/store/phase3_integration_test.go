@@ -70,7 +70,7 @@ func TestEnvironmentsStayIndependent(t *testing.T) {
 	if localAfter.Status != "connected" || localAfter.DetectedMode != "standalone" || localAfter.SwarmID != "local-swarm" || localAfter.EngineVersion != "27.0.0" {
 		t.Fatalf("local changed %+v", localAfter)
 	}
-	if _, _, _, err := s.CreateApplication(ctx, sampleInput(randomPort())); err != nil {
+	if _, _, _, err := s.CreateApplication(ctx, onLocal(t, s, sampleInput(randomPort()))); err != nil {
 		t.Fatalf("local deploy blocked by edge: %v", err)
 	}
 

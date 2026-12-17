@@ -73,6 +73,20 @@ func (s *Server) redeploy(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, map[string]any{"application": app, "deployment": dep, "job": job})
 }
 
+func (s *Server) rollback(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	app, dep, job, err := s.backend.Rollback(r.Context(), id)
+	if err != nil {
+		s.writeErr(w, r, err, "/apps/"+id)
+		return
+	}
+	if isForm(r) {
+		http.Redirect(w, r, "/apps/"+id, http.StatusSeeOther)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{"application": app, "deployment": dep, "job": job})
+}
+
 func (s *Server) stopApplication(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	job, err := s.backend.StopApplication(r.Context(), id)
@@ -110,7 +124,7 @@ func newAppFormPath(r *http.Request) string {
 		return "/apps/new"
 	}
 	q := url.Values{}
-	for _, key := range []string{"name", "repo_url", "branch", "dockerfile_path", "host_port", "container_port"} {
+	for _, key := range []string{"name", "repo_url", "branch", "dockerfile_path", "host_port", "container_port", "environment_id"} {
 		q.Set(key, r.PostFormValue(key))
 	}
 	return "/apps/new?" + q.Encode()
@@ -131,6 +145,7 @@ func readAppInput(w http.ResponseWriter, r *http.Request) (store.AppInput, error
 			DockerfilePath: r.PostFormValue("dockerfile_path"),
 			HostPort:       host,
 			ContainerPort:  container,
+			EnvironmentID:  strings.TrimSpace(r.PostFormValue("environment_id")),
 		}
 	} else {
 		var body struct {
@@ -140,6 +155,7 @@ func readAppInput(w http.ResponseWriter, r *http.Request) (store.AppInput, error
 			DockerfilePath string `json:"dockerfile_path"`
 			HostPort       int    `json:"host_port"`
 			ContainerPort  int    `json:"container_port"`
+			EnvironmentID  string `json:"environment_id"`
 		}
 		if err := decodeJSON(w, r, &body); err != nil {
 			return in, err
@@ -151,6 +167,7 @@ func readAppInput(w http.ResponseWriter, r *http.Request) (store.AppInput, error
 			DockerfilePath: body.DockerfilePath,
 			HostPort:       body.HostPort,
 			ContainerPort:  body.ContainerPort,
+			EnvironmentID:  body.EnvironmentID,
 		}
 	}
 	return validate.NormalizeApp(in)

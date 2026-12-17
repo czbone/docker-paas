@@ -94,12 +94,12 @@ func TestHostPortReserved(t *testing.T) {
 	connectStandalone(t, s)
 	app := mustCreate(t, s)
 
-	_, _, _, err := s.CreateApplication(ctx, AppInput{
+	_, _, _, err := s.CreateApplication(ctx, onLocal(t, s, AppInput{
 		Name:          "other",
 		RepoURL:       "https://github.com/acme/other",
 		HostPort:      app.HostPort,
 		ContainerPort: 80,
-	})
+	}))
 	if !errors.Is(err, ErrPortInUse) {
 		t.Fatalf("create: %v", err)
 	}
@@ -125,12 +125,12 @@ func TestHostPortReserved(t *testing.T) {
 	if err := finishJob(t, s, claimedStop.ID, JobResult{Status: "succeeded"}); err != nil {
 		t.Fatal(err)
 	}
-	_, _, _, err = s.CreateApplication(ctx, AppInput{
+	_, _, _, err = s.CreateApplication(ctx, onLocal(t, s, AppInput{
 		Name:          "again",
 		RepoURL:       "https://github.com/acme/again",
 		HostPort:      app.HostPort,
 		ContainerPort: 80,
-	})
+	}))
 	if !errors.Is(err, ErrPortInUse) {
 		t.Fatalf("after stop: %v", err)
 	}
@@ -402,7 +402,12 @@ func TestEnvironmentTransitions(t *testing.T) {
 	if len(envs) != 0 {
 		t.Fatalf("environments %+v", envs)
 	}
-	if _, _, _, err := s.CreateApplication(ctx, sampleInput(18081)); !errors.Is(err, ErrAgentOffline) {
+	if _, _, _, err := s.CreateApplication(ctx, sampleInput(18081)); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("missing target: %v", err)
+	}
+	unknown := sampleInput(18081)
+	unknown.EnvironmentID = "11111111-1111-4111-8111-111111111111"
+	if _, _, _, err := s.CreateApplication(ctx, unknown); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unregistered: %v", err)
 	}
 
@@ -418,7 +423,7 @@ func TestEnvironmentTransitions(t *testing.T) {
 	if env.Status != "mode_mismatch" || env.DetectedMode != "swarm" || env.SwarmState != "active" {
 		t.Fatalf("%+v", env)
 	}
-	if _, _, _, err := s.CreateApplication(ctx, sampleInput(18082)); !errors.Is(err, ErrModeMismatch) {
+	if _, _, _, err := s.CreateApplication(ctx, onLocal(t, s, sampleInput(18082))); !errors.Is(err, ErrModeMismatch) {
 		t.Fatalf("mismatch: %v", err)
 	}
 
@@ -429,7 +434,7 @@ func TestEnvironmentTransitions(t *testing.T) {
 	if env.Status != "unknown" || env.DetectedMode != "unknown" {
 		t.Fatalf("%+v", env)
 	}
-	if _, _, _, err := s.CreateApplication(ctx, sampleInput(18083)); !errors.Is(err, ErrModeMismatch) {
+	if _, _, _, err := s.CreateApplication(ctx, onLocal(t, s, sampleInput(18083))); !errors.Is(err, ErrModeMismatch) {
 		t.Fatalf("unknown: %v", err)
 	}
 	if got := countRows(t, s, `SELECT count(*) FROM applications`); got != 0 {
@@ -444,7 +449,7 @@ func TestEnvironmentTransitions(t *testing.T) {
 	if env.Fresh || env.Status != "connected" {
 		t.Fatalf("%+v", env)
 	}
-	if _, _, _, err := s.CreateApplication(ctx, sampleInput(18084)); !errors.Is(err, ErrAgentOffline) {
+	if _, _, _, err := s.CreateApplication(ctx, onLocal(t, s, sampleInput(18084))); !errors.Is(err, ErrAgentOffline) {
 		t.Fatalf("stale: %v", err)
 	}
 }
@@ -530,9 +535,9 @@ func mustCreate(t *testing.T, s *Store) Application {
 	t.Helper()
 	var last error
 	for i := 0; i < 8; i++ {
-		app, _, _, err := s.CreateApplication(context.Background(), sampleInput(randomPort()))
+		app, _, _, err := s.CreateApplication(context.Background(), onLocal(t, s, sampleInput(randomPort())))
 		if err == nil {
-			if app.DesiredState != "running" || app.ObservedStatus != "unknown" {
+			if app.DesiredState != "running" || app.ObservedStatus != "unknown" || app.HealthStatus != "none" || app.EnvironmentID == "" {
 				t.Fatalf("%+v", app)
 			}
 			t.Cleanup(func() {
@@ -568,6 +573,12 @@ func sampleInput(port int) AppInput {
 		HostPort:      port,
 		ContainerPort: 8080,
 	}
+}
+
+func onLocal(t *testing.T, s *Store, in AppInput) AppInput {
+	t.Helper()
+	in.EnvironmentID = localEnvironmentID(t, s)
+	return in
 }
 
 func isolateApplications(t *testing.T, s *Store) {

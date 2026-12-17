@@ -1,10 +1,12 @@
 ---
 import Base from "../../layouts/Base.astro";
 import {
+  anyDeployable,
   appAccessURL,
-  canDeploy,
+  environmentByID,
   environmentLabel,
   formatTime,
+  healthLabel,
   loadJSON,
   localEnvironment,
   observedLabel,
@@ -21,6 +23,7 @@ const envs = await loadJSON<Environment[]>("/api/v1/docker-environments", Astro.
 const apps = await loadJSON<Application[]>("/api/v1/applications", Astro.request);
 const env = localEnvironment(envs.data);
 const envText = environmentLabel(env);
+const deployAllowed = anyDeployable(envs.data);
 ---
 
 <Base title="アプリケーション" email={me.data.email}>
@@ -29,7 +32,7 @@ const envText = environmentLabel(env);
       <h1>アプリケーション</h1>
       <p class="lede">公開 GitHub リポジトリの Dockerfile からコンテナを起動します。</p>
     </div>
-    {canDeploy(env) ? (
+    {deployAllowed ? (
       <a class="button" href="/apps/new">アプリケーションを作成</a>
     ) : (
       <button type="button" disabled>アプリケーションを作成</button>
@@ -50,17 +53,22 @@ const envText = environmentLabel(env);
 
   {apps.data && apps.data.length > 0 ? (
     <div class="cards">
-      {apps.data.map((app) => (
-        <a class="card" href={`/apps/${app.id}`}>
-          <div class="row">
-            <strong>{app.name}</strong>
-            <span class:list={["pill", app.observed_status === "running" ? "ok" : ""]}>{observedLabel(app.observed_status)}</span>
-          </div>
-          <p class="meta">{app.repo_url}</p>
-          <p class="meta">ホスト {app.host_port} → コンテナ {app.container_port}</p>
-          <p class="meta">{appAccessURL(Astro.url, app.host_port)}</p>
-        </a>
-      ))}
+      {apps.data.map((app) => {
+        const target = environmentByID(envs.data, app.environment_id);
+        const localTarget = target?.name === "local";
+        return (
+          <a class="card" href={`/apps/${app.id}`}>
+            <div class="row">
+              <strong>{app.name}</strong>
+              <span class:list={["pill", app.observed_status === "running" ? "ok" : ""]}>{observedLabel(app.observed_status)}</span>
+            </div>
+            <p class="meta">{app.repo_url}</p>
+            <p class="meta">配置先 {target?.name || "—"} / ホスト {app.host_port} → コンテナ {app.container_port}</p>
+            <p class="meta">Health {healthLabel(app.health_status)}</p>
+            {localTarget ? <p class="meta">{appAccessURL(Astro.url, app.host_port)}</p> : null}
+          </a>
+        );
+      })}
     </div>
   ) : (
     <section class="panel">

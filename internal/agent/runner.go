@@ -37,6 +37,7 @@ type Result struct {
 
 type builder interface {
 	BuildImage(ctx context.Context, contextDir, dockerfile, tag string) (string, error)
+	ImageExists(ctx context.Context, ref string) (bool, error)
 	RemoveContainer(ctx context.Context, name, applicationID string) error
 	RunContainer(ctx context.Context, spec ContainerSpec) (string, error)
 	ContainerLogs(ctx context.Context, id string) (string, error)
@@ -128,6 +129,58 @@ func (r *Runner) Deploy(ctx context.Context, p jobspec.Deploy) Result {
 		ImageRef:    image,
 		Logs:        tailText(logs, 16000),
 	}
+}
+
+// Rollback replaces the container with an image already stored on this engine.
+func (r *Runner) Rollback(ctx context.Context, p jobspec.Rollback) Result {
+	name, err := id.ContainerName(p.ApplicationID)
+	if err != nil || p.ContainerName != name || !localImageRef(p.ApplicationID, p.ImageRef) {
+		return failedResult("戻すイメージが不正なため実行しませんでした", "")
+	}
+	found, err := r.Engine.ImageExists(ctx, p.ImageRef)
+	if err != nil {
+		return failedResult("戻すイメージを確認できませんでした: "+err.Error(), "")
+	}
+	if !found {
+		return failedResult("戻すイメージがこの Engine に無いため実行しませんでした", "")
+	}
+	if err := r.Engine.RemoveContainer(ctx, name, p.ApplicationID); err != nil {
+		return failedResult("以前のコンテナを削除できませんでした: "+err.Error(), "")
+	}
+	containerID, err := r.Engine.RunContainer(ctx, ContainerSpec{
+		Name:          name,
+		Image:         p.ImageRef,
+		HostPort:      p.HostPort,
+		ContainerPort: p.ContainerPort,
+		Labels: map[string]string{
+			"docker-paas.managed":        "true",
+			"docker-paas.application-id": p.ApplicationID,
+			"docker-paas.deployment-id":  p.DeploymentID,
+		},
+	})
+	if err != nil {
+		result := failedResult("コンテナの起動に失敗しました: "+err.Error(), "")
+		result.ObservedStatus = "missing"
+		return result
+	}
+	logs, logErr := r.Engine.ContainerLogs(ctx, containerID)
+	if logErr != nil {
+		logs = ""
+	}
+	return Result{
+		Status:      "succeeded",
+		ContainerID: containerID,
+		ImageRef:    p.ImageRef,
+		Logs:        tailText(logs, 16000),
+	}
+}
+
+func localImageRef(appID, image string) bool {
+	prefix := "docker-paas/app-" + appID + ":"
+	if !strings.HasPrefix(image, prefix) {
+		return false
+	}
+	return id.Valid(strings.TrimPrefix(image, prefix))
 }
 
 // Stop removes only the container that belongs to the application.

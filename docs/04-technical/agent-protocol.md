@@ -15,13 +15,13 @@ Agent は Docker の情報を取得し、Hello が成功するまで 3 秒間隔
 
 Agent の `id` は Environment とは別に採番します。インストール先の Agent の名前は `local` です。その行が無いとき、`AGENT_TOKEN` の Hello だけが作ります。追加 Environment の Agent は登録時に作り、Hello では作りません。
 
-別ループが約 10 秒ごとに Heartbeat を送ります。Heartbeat は同じ Engine 情報に加え、管理ラベルを持つコンテナの名前、ID、状態、ログ末尾、アプリケーション ID を載せます。一覧の取得に失敗したときは、コンテナ配列を省略し、前回の観測を残します。ログ末尾は送る前に 8000 文字まで短くします。Heartbeat は Environment を作りません。
+別ループが約 10 秒ごとに Heartbeat を送ります。Heartbeat は同じ Engine 情報に加え、管理ラベルを持つコンテナの名前、ID、状態、Health、ログ末尾、アプリケーション ID を載せます。一覧の取得に失敗したときは、コンテナ配列を省略し、前回の観測を残します。ログ末尾は送る前に 8000 文字まで短くします。Heartbeat は Environment を作りません。Health の保存規則は [Standalone ランタイム](../03-specifications/standalone-runtime.md) です。
 
 ## Job
 
-待機中が無ければ 204 です。Agent は 3 秒後に再度取得します。取得に失敗したときも 3 秒後に繰り返します。取得できるのは、その Agent の Environment に属する Job だけです。追加 Environment のアプリケーションは無いので、その Agent の取得は 204 です。
+待機中が無ければ 204 です。Agent は 3 秒後に再度取得します。取得に失敗したときも 3 秒後に繰り返します。取得できるのは、その Agent の Environment に属する Job だけです。
 
-取得に成功すると、その Job は `running` になります。種類は `deploy` または `stop` です。`deploy` の payload はアプリケーション ID、Deployment ID、リポジトリ、ブランチ、Dockerfile、両ポート、コンテナ名です。`stop` の payload はアプリケーション ID とコンテナ名です。
+取得に成功すると、その Job は `running` になります。種類は `deploy`、`rollback`、`stop` です。`deploy` の payload はアプリケーション ID、Deployment ID、リポジトリ、ブランチ、Dockerfile、両ポート、コンテナ名です。`rollback` の payload はアプリケーション ID、Deployment ID、ローカルタグ、両ポート、コンテナ名です。`stop` の payload はアプリケーション ID とコンテナ名です。
 
 Agent は 1 件を実行し、`POST /api/v1/agent/jobs/{id}/result` で結果を返します。結果は `status`、`error`、`container_id`、`image_ref`、`logs`、必要なとき `observed_status` です。`observed_status=missing` の意味は [デプロイ](../03-specifications/deployment.md) です。他の Environment の Job への結果は 404 `not_found` です。
 

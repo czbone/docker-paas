@@ -375,6 +375,18 @@ func hashEquals(raw, storedHash string) bool {
 	return subtle.ConstantTimeCompare([]byte(got), []byte(storedHash)) == 1
 }
 
+func healthStatus(observed, raw string) string {
+	if observed != "running" {
+		return "none"
+	}
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "starting", "healthy", "unhealthy":
+		return strings.ToLower(strings.TrimSpace(raw))
+	default:
+		return "none"
+	}
+}
+
 func observedStatus(dockerState string) string {
 	switch strings.ToLower(dockerState) {
 	case "running", "restarting":
@@ -405,18 +417,19 @@ func applyObservations(ctx context.Context, tx pgx.Tx, environmentID string, obs
 			UPDATE applications
 			SET container_id=$2,
 			    observed_status=$3,
-			    log_tail=CASE WHEN $4 <> '' THEN $4 ELSE log_tail END,
+			    health_status=$4,
+			    log_tail=CASE WHEN $5 <> '' THEN $5 ELSE log_tail END,
 			    observed_at=now(),
 			    updated_at=now()
-			WHERE id=$1 AND environment_id=$5
-		`, appID, clip(item.ID, 80), status, tail(item.Logs, 16000), environmentID)
+			WHERE id=$1 AND environment_id=$6
+		`, appID, clip(item.ID, 80), status, healthStatus(status, item.Health), tail(item.Logs, 16000), environmentID)
 		if err != nil {
 			return err
 		}
 	}
 	_, err := tx.Exec(ctx, `
 		UPDATE applications a
-		SET observed_status='missing', container_id='', observed_at=now(), updated_at=now()
+		SET observed_status='missing', container_id='', health_status='none', observed_at=now(), updated_at=now()
 		WHERE a.environment_id=$2
 		  AND NOT (a.id = ANY($1))
 		  AND a.observed_status <> 'missing'

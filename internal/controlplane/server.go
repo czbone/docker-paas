@@ -36,6 +36,7 @@ type Backend interface {
 	ListApplications(ctx context.Context) ([]store.Application, error)
 	GetApplication(ctx context.Context, id string) (store.ApplicationDetail, error)
 	Redeploy(ctx context.Context, id string) (store.Application, store.Deployment, store.Job, error)
+	Rollback(ctx context.Context, id string) (store.Application, store.Deployment, store.Job, error)
 	StopApplication(ctx context.Context, id string) (store.Job, error)
 	GetDeployment(ctx context.Context, id string) (store.Deployment, error)
 	Logs(ctx context.Context, id string) (store.LogView, error)
@@ -76,6 +77,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/v1/applications", s.requireUser(s.createApplication))
 	mux.HandleFunc("GET /api/v1/applications/{id}", s.requireUser(s.getApplication))
 	mux.HandleFunc("POST /api/v1/applications/{id}/deployments", s.requireUser(s.redeploy))
+	mux.HandleFunc("POST /api/v1/applications/{id}/rollback", s.requireUser(s.rollback))
 	mux.HandleFunc("POST /api/v1/applications/{id}/stop", s.requireUser(s.stopApplication))
 	mux.HandleFunc("GET /api/v1/applications/{id}/logs", s.requireUser(s.logs))
 	mux.HandleFunc("GET /api/v1/deployments/{id}", s.requireUser(s.getDeployment))
@@ -175,6 +177,10 @@ func (s *Server) writeErr(w http.ResponseWriter, r *http.Request, err error, for
 		status = http.StatusConflict
 		code = "job_active"
 		msg = "実行中の処理が終わるまで待ってください"
+	case errors.Is(err, store.ErrNothingToRollback):
+		status = http.StatusConflict
+		code = "nothing_to_rollback"
+		msg = "戻すイメージがありません"
 	case errors.Is(err, store.ErrNameInUse):
 		status = http.StatusConflict
 		code = "name_in_use"

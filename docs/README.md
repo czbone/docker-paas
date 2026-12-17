@@ -24,6 +24,7 @@
 | [03-specifications/docker-environment.md](03-specifications/docker-environment.md) | Environment の登録と接続状態 |
 | [03-specifications/runtime-adapter.md](03-specifications/runtime-adapter.md) | 読み取りと Standalone の変更、Capability |
 | [03-specifications/standalone-runtime.md](03-specifications/standalone-runtime.md) | コンテナ、所有確認、観測 |
+| [03-specifications/deployment-target.md](03-specifications/deployment-target.md) | 配置先、ポートの一意範囲、アクセス URL |
 | [03-specifications/application-management.md](03-specifications/application-management.md) | 入力、一覧、権限 |
 | [03-specifications/deployment.md](03-specifications/deployment.md) | デプロイと停止が残す状態 |
 | [03-specifications/build-system.md](03-specifications/build-system.md) | clone、ビルド、上限 |
@@ -53,6 +54,7 @@
 
 | 資料 | 内容 |
 |---|---|
+| [reviews/2026-12-16-phase-4.md](reviews/2026-12-16-phase-4.md) | Phase 4 の配置先、Rollback、Health 観測と、この環境で未確認の範囲 |
 | [reviews/2026-12-16-phase-3.md](reviews/2026-12-16-phase-3.md) | Phase 3 の複数 Environment と、この環境で未確認の範囲 |
 | [reviews/2026-12-14-phase-1.md](reviews/2026-12-14-phase-1.md) | Phase 1 の契約確認と、WSL での Store テスト |
 | [reviews/2026-12-14-phase-0.md](reviews/2026-12-14-phase-0.md) | Phase 0 のテスト追加と、この環境で未確認の範囲 |

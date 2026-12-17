@@ -28,6 +28,7 @@ type AppInput struct {
 	DockerfilePath string
 	HostPort       int
 	ContainerPort  int
+	EnvironmentID  string
 }
 
 // NormalizeApp canonicalizes and checks an application definition.

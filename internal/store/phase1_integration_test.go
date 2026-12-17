@@ -79,7 +79,11 @@ func TestSchemaHasNoExtensionColumns(t *testing.T) {
 	assertColumns(t, s, "agents", "id", "environment_id", "name", "last_seen_at", "created_at", "token_hash")
 	assertColumns(t, s, "applications",
 		"id", "name", "repo_url", "branch", "dockerfile_path", "host_port", "container_port",
-		"desired_state", "observed_status", "container_id", "image_ref", "log_tail", "observed_at", "created_at", "updated_at", "environment_id")
+		"desired_state", "observed_status", "health_status", "container_id", "image_ref", "log_tail", "observed_at", "created_at", "updated_at", "environment_id")
+	assertColumns(t, s, "deployments",
+		"id", "application_id", "repo_url", "branch", "dockerfile_path", "host_port", "container_port",
+		"action", "status", "image_ref", "container_id", "error", "created_at", "finished_at")
+	assertColumns(t, s, "deployment_targets", "id", "application_id", "environment_id", "created_at")
 	assertColumns(t, s, "jobs",
 		"id", "application_id", "deployment_id", "type", "status", "payload", "result", "error", "created_at", "started_at", "finished_at", "environment_id")
 	var absent bool
@@ -93,7 +97,7 @@ func TestSchemaHasNoExtensionColumns(t *testing.T) {
 	if err := s.pool.QueryRow(context.Background(), `SELECT coalesce(string_agg(version, ',' ORDER BY version), '') FROM schema_migrations`).Scan(&versions); err != nil {
 		t.Fatal(err)
 	}
-	if versions != "001_init.sql,002_environment_scope.sql" {
+	if versions != "001_init.sql,002_environment_scope.sql,003_deployment_target.sql" {
 		t.Fatalf("applied %q", versions)
 	}
 }

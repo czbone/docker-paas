@@ -7,7 +7,7 @@
 
 ## 受付で拒否するとき
 
-検証エラー、ポート競合、Agent 未接続、実行方式の不一致、実行中の Job では、新しい Deployment と Job を作りません。既存の Desired State、Observed State、コンテナは変わりません。
+検証エラー、ポート競合、Agent 未接続、実行方式の不一致、実行中の Job、戻すイメージが無いときでは、新しい Deployment と Job を作りません。既存の Desired State、Observed State、コンテナは変わりません。
 
 ## デプロイの実行
 
@@ -19,6 +19,8 @@
 | 削除の成功後、起動に失敗 | 戻さない | Observed State は `missing`、コンテナ ID は空。Image Ref は最後に起動できた値。Desired State は変えない |
 | 起動後のログ取得の失敗 | 起動したコンテナを残す | デプロイは成功。ログはビルドログでよい |
 
+Rollback で対象イメージが無いとき、および削除に失敗したときは、コンテナを残します。削除に成功したあとの起動失敗は、上の表と同じです。Health の値は、この失敗記録では変えません。
+
 所有確認と削除、起動の規則は [Standalone ランタイム](../03-specifications/standalone-runtime.md) です。
 
 ## 停止の実行
@@ -27,7 +29,7 @@
 
 ## 観測
 
-未知の Docker 状態は `exited` にせず `unknown` です。対応表は [Standalone ランタイム](../03-specifications/standalone-runtime.md) です。実行中の Job があるアプリケーションは、Heartbeat の「一覧に無い」では `missing` にしません。Heartbeat が更新するのは、その Agent の Environment に紐づくアプリケーションだけです。他の Environment の Observed State は変えません。
+未知の Docker 状態は `exited` にせず `unknown` です。対応表は [Standalone ランタイム](../03-specifications/standalone-runtime.md) です。実行中の Job があるアプリケーションは、Heartbeat の「一覧に無い」では `missing` にしません。Heartbeat が更新するのは、その Agent の Environment に紐づくアプリケーションの Observed State と `health_status` だけです。他の Environment の Observed State と `health_status` は変えません。
 
 Environment の登録に失敗したときは、Environment と Agent の行を残しません。削除を拒否したときは、行も Docker 上のリソースも消しません。削除に成功したときは、このシステムの行だけを消します。
 

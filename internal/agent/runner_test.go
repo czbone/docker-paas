@@ -20,9 +20,12 @@ type fakeEngine struct {
 	buildErr   error
 	removeErr  error
 	runErr     error
+	imageFound bool
+	imageErr   error
 	removedApp string
 	id         string
 	logs       string
+	ran        ContainerSpec
 }
 
 func (f *fakeEngine) BuildImage(_ context.Context, contextDir, dockerfile, _ string) (string, error) {
@@ -41,8 +44,17 @@ func (f *fakeEngine) RemoveContainer(_ context.Context, _ string, applicationID 
 	return f.removeErr
 }
 
-func (f *fakeEngine) RunContainer(context.Context, ContainerSpec) (string, error) {
+func (f *fakeEngine) ImageExists(context.Context, string) (bool, error) {
+	f.calls = append(f.calls, "image")
+	if f.imageErr != nil {
+		return false, f.imageErr
+	}
+	return f.imageFound, nil
+}
+
+func (f *fakeEngine) RunContainer(_ context.Context, spec ContainerSpec) (string, error) {
 	f.calls = append(f.calls, "run")
+	f.ran = spec
 	if f.runErr != nil {
 		return "", f.runErr
 	}
@@ -246,6 +258,73 @@ func TestDeployRunsAfterBuild(t *testing.T) {
 	want := []string{"build", "remove", "run", "logs"}
 	if stringsJoin(engine.calls) != stringsJoin(want) {
 		t.Fatalf("calls %v", engine.calls)
+	}
+}
+
+func TestRollbackLeavesContainerWhenImageIsMissing(t *testing.T) {
+	engine := &fakeEngine{}
+	runner := &Runner{Engine: engine, Clone: func(context.Context, string, string, string) error {
+		t.Fatal("cloned")
+		return nil
+	}}
+	result := runner.Rollback(context.Background(), sampleRollback(t))
+	if result.Status != "failed" || result.ObservedStatus != "" || !strings.Contains(result.Error, "無い") {
+		t.Fatalf("%+v", result)
+	}
+	if stringsJoin(engine.calls) != "image" {
+		t.Fatalf("calls %v", engine.calls)
+	}
+}
+
+func TestRollbackReportsMissingWhenStartFails(t *testing.T) {
+	engine := &fakeEngine{imageFound: true, runErr: errors.New("port in use")}
+	runner := &Runner{Engine: engine, Clone: func(context.Context, string, string, string) error {
+		t.Fatal("cloned")
+		return nil
+	}}
+	result := runner.Rollback(context.Background(), sampleRollback(t))
+	if result.Status != "failed" || result.ObservedStatus != "missing" {
+		t.Fatalf("%+v", result)
+	}
+	if stringsJoin(engine.calls) != "image,remove,run" {
+		t.Fatalf("calls %v", engine.calls)
+	}
+}
+
+func TestRollbackStartsTheExistingImage(t *testing.T) {
+	engine := &fakeEngine{imageFound: true, id: "rolled"}
+	runner := &Runner{Engine: engine}
+	job := sampleRollback(t)
+	result := runner.Rollback(context.Background(), job)
+	if result.Status != "succeeded" || result.ContainerID != "rolled" || result.ImageRef != job.ImageRef {
+		t.Fatalf("%+v", result)
+	}
+	if engine.ran.Image != job.ImageRef || engine.ran.Name != job.ContainerName {
+		t.Fatalf("ran %+v", engine.ran)
+	}
+	if stringsJoin(engine.calls) != "image,remove,run,logs" {
+		t.Fatalf("calls %v", engine.calls)
+	}
+}
+
+func sampleRollback(t *testing.T) jobspec.Rollback {
+	t.Helper()
+	appID := id.New()
+	name, err := id.ContainerName(appID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	image, err := id.ImageRef(appID, id.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return jobspec.Rollback{
+		ApplicationID: appID,
+		DeploymentID:  id.New(),
+		ImageRef:      image,
+		HostPort:      18080,
+		ContainerPort: 8080,
+		ContainerName: name,
 	}
 }
 

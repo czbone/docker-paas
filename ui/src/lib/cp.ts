@@ -30,8 +30,10 @@ export interface Application {
   dockerfile_path: string;
   host_port: number;
   container_port: number;
+  environment_id: string;
   desired_state: string;
   observed_status: string;
+  health_status: string;
   container_id: string;
   image_ref: string;
   log_tail?: string;
@@ -48,6 +50,7 @@ export interface Deployment {
   dockerfile_path: string;
   host_port: number;
   container_port: number;
+  action: string;
   status: string;
   image_ref: string;
   container_id: string;
@@ -72,6 +75,7 @@ export interface ApplicationDetail {
   application: Application;
   deployments: Deployment[];
   jobs: Job[];
+  rollback_image_ref: string;
 }
 
 function controlPlane(): string {
@@ -106,6 +110,7 @@ export const errorText: Record<string, string> = {
   mode_mismatch: "Docker の実行方式が登録内容と一致しないため、操作を止めています",
   port_in_use: "そのホストポートは別のアプリケーションが使用しています",
   job_active: "実行中の処理が終わるまで待ってください",
+  nothing_to_rollback: "戻すイメージがありません",
   not_found: "対象が見つかりません",
   name_in_use: "その名前の Environment は既にあります",
   environment_protected: "インストール先の Environment は削除できません",
@@ -135,6 +140,14 @@ export function localEnvironment(envs: Environment[] | null | undefined): Enviro
   return envs?.find((env) => env.name === "local");
 }
 
+export function environmentByID(envs: Environment[] | null | undefined, id: string): Environment | undefined {
+  return envs?.find((env) => env.id === id);
+}
+
+export function anyDeployable(envs: Environment[] | null | undefined): boolean {
+  return envs?.some((env) => canDeploy(env)) === true;
+}
+
 export function canDeploy(env: Environment | undefined): boolean {
   return env?.capabilities?.deploy === true;
 }
@@ -143,7 +156,7 @@ export function canStop(env: Environment | undefined): boolean {
   return env?.capabilities?.stop === true;
 }
 
-const operationBlocked = "作成、再デプロイ、停止はできません";
+const operationBlocked = "作成、再デプロイ、ロールバック、停止はできません";
 
 export function environmentLabel(env: Environment | undefined): { title: string; detail: string } {
   if (!env || !env.fresh) {
@@ -177,6 +190,19 @@ export function desiredLabel(value: string): string {
   return value === "running" ? "稼働" : value === "stopped" ? "停止" : value;
 }
 
+export function healthLabel(value: string): string {
+  switch (value) {
+    case "starting":
+      return "起動待ち";
+    case "healthy":
+      return "正常";
+    case "unhealthy":
+      return "異常";
+    default:
+      return "未設定";
+  }
+}
+
 export function observedLabel(value: string): string {
   switch (value) {
     case "running":
@@ -204,6 +230,8 @@ export function jobLabel(value: string): string {
       return "デプロイ";
     case "stop":
       return "停止";
+    case "rollback":
+      return "ロールバック";
     default:
       return value;
   }

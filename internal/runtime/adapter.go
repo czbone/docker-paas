@@ -14,6 +14,7 @@ type Observation struct {
 	Name          string
 	ID            string
 	Status        string
+	Health        string
 	Logs          string
 	ApplicationID string
 }

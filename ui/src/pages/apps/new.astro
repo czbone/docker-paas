@@ -1,15 +1,15 @@
 ---
 import Base from "../../layouts/Base.astro";
-import { canDeploy, environmentLabel, errorMessage, loadJSON, localEnvironment, type Environment, type User } from "../../lib/cp";
+import { anyDeployable, canDeploy, environmentLabel, errorMessage, loadJSON, type Environment, type User } from "../../lib/cp";
 
 const me = await loadJSON<User>("/api/v1/me", Astro.request);
 if (me.status === 401 || !me.data) {
   return Astro.redirect("/login");
 }
 const envs = await loadJSON<Environment[]>("/api/v1/docker-environments", Astro.request);
-const env = localEnvironment(envs.data);
-const deployAllowed = canDeploy(env);
-const blocked = deployAllowed ? "" : environmentLabel(env).detail;
+const choices = envs.data ?? [];
+const deployAllowed = anyDeployable(choices);
+const blocked = deployAllowed ? "" : environmentLabel(choices.find((env) => env.name === "local") ?? choices[0]).detail;
 const submitted = Astro.url.searchParams.has("error");
 const message = errorMessage(Astro.url.searchParams.get("error"));
 const field = (key: string, fallback = "") => (submitted ? (Astro.url.searchParams.get(key) ?? "") : fallback);
@@ -19,6 +19,7 @@ const branch = field("branch");
 const dockerfilePath = field("dockerfile_path", "Dockerfile");
 const hostPort = field("host_port");
 const containerPort = field("container_port");
+const environmentID = field("environment_id", choices.find((env) => canDeploy(env))?.id ?? "");
 ---
 
 <Base title="アプリケーションを作成" email={me.data.email}>
@@ -29,7 +30,7 @@ const containerPort = field("container_port");
     </div>
   </div>
   <p class="callout">
-    信頼できない Dockerfile のビルドは、この Docker ホスト上で高い権限の処理になります。内容を確認できるリポジトリだけを指定してください。
+    信頼できない Dockerfile のビルドは、選んだ配置先の Docker ホスト上で高い権限の処理になります。内容を確認できるリポジトリだけを指定してください。
   </p>
   {blocked && <p class="callout">{blocked}</p>}
   {message && <p class="callout bad">{message}</p>}
@@ -50,6 +51,16 @@ const containerPort = field("container_port");
       <label>
         Dockerfile
         <input name="dockerfile_path" placeholder="Dockerfile" value={dockerfilePath} />
+      </label>
+      <label class="wide">
+        配置先
+        <select name="environment_id" required>
+          {choices.map((env) => (
+            <option value={env.id} disabled={!canDeploy(env)} selected={env.id === environmentID}>
+              {env.name}{canDeploy(env) ? "" : "（操作できません）"}
+            </option>
+          ))}
+        </select>
       </label>
       <label>
         ホストポート

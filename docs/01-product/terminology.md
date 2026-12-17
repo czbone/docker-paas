@@ -14,7 +14,7 @@
 | Runtime Mode | Docker Platform Environment の実行方式。`standalone` または `swarm` |
 | Runtime Adapter | Agent が Docker の操作差を分けて呼ぶ境界。この確定範囲では Standalone の変更だけを実行する |
 | Capability | Environment の接続と実行方式から決まる、デプロイと停止の可否。保存しない |
-| Deployment Target | ApplicationまたはShared ServiceとPlatform Environmentを結ぶ配置関係 |
+| Deployment Target | 1 件の Application を 1 件の Docker Environment へ置く配置。作成時に選び、その後は変えない |
 | Component | Applicationを構成する論理的な実行要素。Docker ContainerやSwarm Serviceとは別概念 |
 | Application | 利用者が登録したリポジトリとポート、および Desired State と Observed State |
 | Deployment | 1 回のデプロイ要求と、その結果 |

@@ -1,9 +1,11 @@
 # ビルド
 
 - ステータス: 確定
-- 更新日: 2026-12-09
+- 更新日: 2026-12-16
 
-イメージは Agent が、対象の Docker Engine API でビルドします。ビルドコンテキストは Dockerfile があるディレクトリです。成果物は対象 Engine のローカルイメージであり、Registry へは送りません。
+イメージは、配置先 Environment の Agent が、その Docker Engine API でビルドします。ビルドコンテキストは Dockerfile があるディレクトリです。
+
+成果物は、その Engine 上のローカルタグ `docker-paas/app-<application-id>:<deployment-id>` です。これは Registry のイメージ参照ではありません。Registry の参照は保存せず、Pull も Push もしません。Engine 間でイメージを移さないため、ビルドを Agent から分離する Build Worker と BuildKit は、この確定範囲に含めません。Rollback は、同じ Engine に残っている過去のローカルタグを使います。
 
 ## 上限
 
@@ -29,4 +31,4 @@ clone、サイズ超過、Dockerfile の拒否、ビルドの失敗は、既存�
 
 ## 注意
 
-このビルドは Docker Socket を持つ Agent のホストで実行されます。信頼できない Dockerfile は、そのホストに対する高い権限の処理です。管理画面にその注意を表示します。
+このビルドは、配置先の Docker Socket を持つ Agent のホストで実行されます。信頼できない Dockerfile は、そのホストに対する高い権限の処理です。管理画面にその注意を表示します。環境変数、Secret、構成ファイルは、この確定範囲では受け付けません。

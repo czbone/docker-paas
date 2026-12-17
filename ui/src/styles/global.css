@@ -104,7 +104,7 @@ h2 { margin: 0 0 12px; font-size: 18px; }
 .callout.bad { border-left-color: var(--danger); background: #fdecec; color: var(--danger); }
 
 label { display: grid; gap: 6px; font-size: 14px; font-weight: 600; }
-input {
+input, select {
   width: 100%;
   border: 1px solid #cfc6b6;
   border-radius: 6px;
@@ -113,7 +113,7 @@ input {
   background: white;
   color: var(--ink);
 }
-input:focus { outline: 2px solid #9fd0cb; border-color: var(--accent); }
+input:focus, select:focus { outline: 2px solid #9fd0cb; border-color: var(--accent); }
 
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .form-grid .wide { grid-column: 1 / -1; }
@@ -132,7 +132,7 @@ button, .button {
 button.secondary, .button.secondary { background: transparent; color: var(--accent); }
 button.danger { background: transparent; color: var(--danger); border-color: var(--danger); }
 button:disabled { opacity: 0.45; cursor: not-allowed; }
-button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid #9fd0cb; outline-offset: 2px; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid #9fd0cb; outline-offset: 2px; }
 
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }

@@ -273,6 +273,24 @@ func (d *Docker) RunContainer(ctx context.Context, spec ContainerSpec) (string, 
 	return created.ID, nil
 }
 
+// ImageExists reports whether a local image tag is present. A missing tag is not an error.
+func (d *Docker) ImageExists(ctx context.Context, ref string) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, apiTimeout)
+	defer cancel()
+	resp, err := d.do(ctx, http.MethodGet, "/images/"+url.PathEscape(ref)+"/json", nil, "")
+	if err != nil {
+		return false, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return false, nil
+	}
+	if resp.StatusCode >= 300 {
+		return false, readAPIError(resp)
+	}
+	return true, nil
+}
+
 // ContainerLogs returns the tail of a container's stdout and stderr.
 func (d *Docker) ContainerLogs(ctx context.Context, id string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, apiTimeout)
@@ -305,6 +323,7 @@ func (d *Docker) ListManaged(ctx context.Context) ([]Observation, error) {
 		ID     string            `json:"Id"`
 		Names  []string          `json:"Names"`
 		State  string            `json:"State"`
+		Health string            `json:"Health"`
 		Labels map[string]string `json:"Labels"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&listed); err != nil {
@@ -324,6 +343,7 @@ func (d *Docker) ListManaged(ctx context.Context) ([]Observation, error) {
 			Name:          name,
 			ID:            item.ID,
 			Status:        item.State,
+			Health:        item.Health,
 			Logs:          logs,
 			ApplicationID: item.Labels["docker-paas.application-id"],
 		})
