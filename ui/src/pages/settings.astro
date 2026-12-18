@@ -1,0 +1,49 @@
+---
+import Base from "../layouts/Base.astro";
+import { errorMessage, loadJSON, type Hostnames, type User } from "../lib/cp";
+
+const me = await loadJSON<User>("/api/v1/me", Astro.request);
+if (me.status === 401 || !me.data) {
+  return Astro.redirect("/login");
+}
+const listed = await loadJSON<Hostnames>("/api/v1/admin-hostnames", Astro.request);
+const hostnames = listed.data?.hostnames ?? [];
+const message = errorMessage(Astro.url.searchParams.get("error"));
+---
+
+<Base title="設定" email={me.data.email}>
+  <div class="page-head">
+    <div>
+      <h1>設定</h1>
+      <p class="lede">管理画面の既定の入口は HTTP の 8000 番です。SSL 用のホスト名は、ここから追加します。</p>
+    </div>
+  </div>
+  {message && <p class="callout bad">{message}</p>}
+  <section class="panel">
+    <h2>管理画面の SSL ホスト名</h2>
+    <p class="meta">DNS は登録済みである前提です。証明書の発行に失敗しても、この一覧は残ります。</p>
+    {hostnames.length === 0 ? (
+      <p class="meta">SSL ホスト名はまだありません。</p>
+    ) : (
+      <ul>
+        {hostnames.map((hostname) => (
+          <li class="row">
+            <a href={`https://${hostname}`}>{`https://${hostname}`}</a>
+            <form method="post" action={`/api/v1/admin-hostnames/${encodeURIComponent(hostname)}/delete`}>
+              <button class="danger" type="submit">削除</button>
+            </form>
+          </li>
+        ))}
+      </ul>
+    )}
+    <form method="post" action="/api/v1/admin-hostnames">
+      <label>
+        ホスト名
+        <input name="hostname" required maxlength="253" placeholder="admin.example.com" />
+      </label>
+      <div class="actions">
+        <button type="submit">追加</button>
+      </div>
+    </form>
+  </section>
+</Base>

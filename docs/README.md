@@ -24,11 +24,17 @@
 | [03-specifications/docker-environment.md](03-specifications/docker-environment.md) | Environment の登録と接続状態 |
 | [03-specifications/runtime-adapter.md](03-specifications/runtime-adapter.md) | 読み取りと Standalone の変更、Capability |
 | [03-specifications/standalone-runtime.md](03-specifications/standalone-runtime.md) | コンテナ、所有確認、観測 |
+| [03-specifications/compose-runtime.md](03-specifications/compose-runtime.md) | Compose 方式の入力、検証、観測、Rollback |
 | [03-specifications/deployment-target.md](03-specifications/deployment-target.md) | 配置先、ポートの一意範囲、アクセス URL |
 | [03-specifications/domain-and-proxy.md](03-specifications/domain-and-proxy.md) | `local` の配信 URL、管理画面の SSL ホスト名、ACME |
 | [03-specifications/application-management.md](03-specifications/application-management.md) | 入力、一覧、権限 |
 | [03-specifications/deployment.md](03-specifications/deployment.md) | デプロイと停止が残す状態 |
 | [03-specifications/build-system.md](03-specifications/build-system.md) | clone、ビルド、上限 |
+| [03-specifications/resource-limits.md](03-specifications/resource-limits.md) | CPU とメモリの上限 |
+| [03-specifications/networking.md](03-specifications/networking.md) | `docker-paas` と Compose の内部ネットワーク |
+| [03-specifications/storage.md](03-specifications/storage.md) | named Volume の付け外しと明示削除 |
+| [03-specifications/config-and-secrets.md](03-specifications/config-and-secrets.md) | 環境変数と Secret |
+| [03-specifications/audit-log.md](03-specifications/audit-log.md) | 管理者の変更操作の記録 |
 | [03-specifications/user-and-permissions.md](03-specifications/user-and-permissions.md) | 初期管理者とセッション |
 
 ## 技術仕様

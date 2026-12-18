@@ -1,7 +1,7 @@
 # 導入構成
 
 - ステータス: 確定
-- 更新日: 2026-12-17
+- 更新日: 2026-12-18
 
 サーバーへの導入と手元での起動手順は [stage-1-install-and-run.md](../stage-1-install-and-run.md) です。
 
@@ -14,6 +14,7 @@
 | `secrets/postgres_password` | PostgreSQL のパスワード |
 | `secrets/agent_token` | Agent の Bearer token |
 | `secrets/admin_password` | 初期管理者のパスワード |
+| `secrets/config_key` | アプリケーションの Secret を暗号化する鍵 |
 | `.env` | Compose が読む環境変数 |
 
 空でない秘密情報ファイルがあるときは再利用します。シンボリックリンクの秘密情報は拒否します。
@@ -39,3 +40,4 @@ Docker と Compose プラグインがあるマシンでは、`deploy/env.example
 | `DOCKER_SOCKET` | Agent が使う Docker Socket。既定は `/var/run/docker.sock` |
 | `WORK_DIR` | Agent の clone 先。Compose では `/var/lib/docker-paas/builds` |
 | `ACME_EMAIL` | Traefik の ACME 連絡用メール。空のときは証明書を請求しない |
+| `CONFIG_KEY` | アプリケーションの Secret を暗号化する鍵 |

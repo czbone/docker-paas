@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -109,11 +110,8 @@ func (r *Runner) Deploy(ctx context.Context, p jobspec.Deploy) Result {
 		Image:         image,
 		HostPort:      in.HostPort,
 		ContainerPort: in.ContainerPort,
-		Labels: map[string]string{
-			"docker-paas.managed":        "true",
-			"docker-paas.application-id": p.ApplicationID,
-			"docker-paas.deployment-id":  p.DeploymentID,
-		},
+		Network:       p.Network,
+		Labels:        containerLabels(p.ApplicationID, p.DeploymentID, p.ContainerPort, p.Network, p.CertResolver, p.Hostnames),
 	})
 	if err != nil {
 		result := failedResult("コンテナの起動に失敗しました: "+err.Error(), buildLog)
@@ -153,11 +151,8 @@ func (r *Runner) Rollback(ctx context.Context, p jobspec.Rollback) Result {
 		Image:         p.ImageRef,
 		HostPort:      p.HostPort,
 		ContainerPort: p.ContainerPort,
-		Labels: map[string]string{
-			"docker-paas.managed":        "true",
-			"docker-paas.application-id": p.ApplicationID,
-			"docker-paas.deployment-id":  p.DeploymentID,
-		},
+		Network:       p.Network,
+		Labels:        containerLabels(p.ApplicationID, p.DeploymentID, p.ContainerPort, p.Network, p.CertResolver, p.Hostnames),
 	})
 	if err != nil {
 		result := failedResult("コンテナの起動に失敗しました: "+err.Error(), "")
@@ -174,6 +169,74 @@ func (r *Runner) Rollback(ctx context.Context, p jobspec.Rollback) Result {
 		ImageRef:    p.ImageRef,
 		Logs:        tailText(logs, 16000),
 	}
+}
+
+// Publish recreates a running local container with the next hostname labels.
+func (r *Runner) Publish(ctx context.Context, p jobspec.Publish) Result {
+	name, err := id.ContainerName(p.ApplicationID)
+	if err != nil || p.ContainerName != name || !localImageRef(p.ApplicationID, p.ImageRef) {
+		return failedResult("付け替えるイメージが不正なため実行しませんでした", "")
+	}
+	found, err := r.Engine.ImageExists(ctx, p.ImageRef)
+	if err != nil {
+		return failedResult("付け替えるイメージを確認できませんでした: "+err.Error(), "")
+	}
+	if !found {
+		return failedResult("付け替えるイメージがこの Engine に無いため実行しませんでした", "")
+	}
+	if err := r.Engine.RemoveContainer(ctx, name, p.ApplicationID); err != nil {
+		return failedResult("以前のコンテナを削除できませんでした: "+err.Error(), "")
+	}
+	deploymentID := strings.TrimPrefix(p.ImageRef, "docker-paas/app-"+p.ApplicationID+":")
+	containerID, err := r.Engine.RunContainer(ctx, ContainerSpec{
+		Name:          name,
+		Image:         p.ImageRef,
+		HostPort:      p.HostPort,
+		ContainerPort: p.ContainerPort,
+		Network:       p.Network,
+		Labels:        containerLabels(p.ApplicationID, deploymentID, p.ContainerPort, p.Network, p.CertResolver, p.Hostnames),
+	})
+	if err != nil {
+		result := failedResult("コンテナの起動に失敗しました: "+err.Error(), "")
+		result.ObservedStatus = "missing"
+		return result
+	}
+	logs, logErr := r.Engine.ContainerLogs(ctx, containerID)
+	if logErr != nil {
+		logs = ""
+	}
+	return Result{
+		Status:      "succeeded",
+		ContainerID: containerID,
+		ImageRef:    p.ImageRef,
+		Logs:        tailText(logs, 16000),
+	}
+}
+
+func containerLabels(appID, deploymentID string, containerPort int, network, certResolver string, hostnames []string) map[string]string {
+	labels := map[string]string{
+		"docker-paas.managed":        "true",
+		"docker-paas.application-id": appID,
+		"docker-paas.deployment-id":  deploymentID,
+	}
+	if network == "" || len(hostnames) == 0 {
+		return labels
+	}
+	labels["traefik.enable"] = "true"
+	labels["traefik.docker.network"] = network
+	for _, hostname := range hostnames {
+		router := "app-" + strings.ReplaceAll(hostname, ".", "-")
+		labels["traefik.http.routers."+router+".rule"] = "Host(`" + hostname + "`)"
+		labels["traefik.http.routers."+router+".entrypoints"] = "websecure"
+		labels["traefik.http.routers."+router+".service"] = router
+		labels["traefik.http.services."+router+".loadbalancer.server.port"] = strconv.Itoa(containerPort)
+		if certResolver != "" {
+			labels["traefik.http.routers."+router+".tls.certresolver"] = certResolver
+		} else {
+			labels["traefik.http.routers."+router+".tls"] = "true"
+		}
+	}
+	return labels
 }
 
 func localImageRef(appID, image string) bool {

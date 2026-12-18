@@ -360,6 +360,89 @@ func TestDeleteReportsImageRemovalFailure(t *testing.T) {
 	}
 }
 
+func TestPublishLeavesContainerWhenImageIsMissing(t *testing.T) {
+	engine := &fakeEngine{}
+	runner := &Runner{Engine: engine, Clone: func(context.Context, string, string, string) error {
+		t.Fatal("cloned")
+		return nil
+	}}
+	result := runner.Publish(context.Background(), samplePublish(t))
+	if result.Status != "failed" || result.ObservedStatus != "" || !strings.Contains(result.Error, "無い") {
+		t.Fatalf("%+v", result)
+	}
+	if stringsJoin(engine.calls) != "image" {
+		t.Fatalf("calls %v", engine.calls)
+	}
+}
+
+func TestPublishReportsMissingWhenStartFails(t *testing.T) {
+	engine := &fakeEngine{imageFound: true, runErr: errors.New("port in use")}
+	result := (&Runner{Engine: engine}).Publish(context.Background(), samplePublish(t))
+	if result.Status != "failed" || result.ObservedStatus != "missing" {
+		t.Fatalf("%+v", result)
+	}
+	if stringsJoin(engine.calls) != "image,remove,run" {
+		t.Fatalf("calls %v", engine.calls)
+	}
+}
+
+func TestPublishRecreatesWithHostnameLabels(t *testing.T) {
+	engine := &fakeEngine{imageFound: true, id: "published"}
+	job := samplePublish(t)
+	result := (&Runner{Engine: engine}).Publish(context.Background(), job)
+	if result.Status != "succeeded" || result.ContainerID != "published" || result.ImageRef != job.ImageRef {
+		t.Fatalf("%+v", result)
+	}
+	if engine.ran.Network != "docker-paas" || engine.ran.Labels["traefik.enable"] != "true" {
+		t.Fatalf("ran %+v", engine.ran)
+	}
+	if engine.ran.Labels["traefik.http.routers.app-www-example-com.rule"] != "Host(`www.example.com`)" {
+		t.Fatalf("labels %+v", engine.ran.Labels)
+	}
+	if stringsJoin(engine.calls) != "image,remove,run,logs" {
+		t.Fatalf("calls %v", engine.calls)
+	}
+}
+
+func TestDeployUsesLocalNetworkAndHostnames(t *testing.T) {
+	engine := &fakeEngine{}
+	runner := &Runner{Engine: engine, WorkDir: t.TempDir(), Clone: writeDockerfile}
+	job := sampleDeploy(t)
+	job.Network = "docker-paas"
+	job.Hostnames = []string{"app.example.com"}
+	job.CertResolver = "letsencrypt"
+	result := runner.Deploy(context.Background(), job)
+	if result.Status != "succeeded" {
+		t.Fatalf("%+v", result)
+	}
+	if engine.ran.Network != "docker-paas" || engine.ran.Labels["traefik.http.routers.app-app-example-com.tls.certresolver"] != "letsencrypt" {
+		t.Fatalf("ran %+v", engine.ran)
+	}
+}
+
+func samplePublish(t *testing.T) jobspec.Publish {
+	t.Helper()
+	appID := id.New()
+	name, err := id.ContainerName(appID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	image, err := id.ImageRef(appID, id.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return jobspec.Publish{
+		ApplicationID: appID,
+		ImageRef:      image,
+		Hostnames:     []string{"www.example.com"},
+		HostPort:      18080,
+		ContainerPort: 8080,
+		ContainerName: name,
+		Network:       "docker-paas",
+		CertResolver:  "letsencrypt",
+	}
+}
+
 func sampleRollback(t *testing.T) jobspec.Rollback {
 	t.Helper()
 	appID := id.New()

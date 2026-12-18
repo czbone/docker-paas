@@ -1,7 +1,7 @@
 # Docker Environment
 
 - ステータス: 確定
-- 更新日: 2026-12-17
+- 更新日: 2026-12-18
 
 この文書の `Docker Environment` は、共通管理モデル上の `Docker Platform Environment` を表します。`Application Environment`、`Organization`、`Project` はこの確定範囲には含めません。配置は [Deployment Target](deployment-target.md) です。
 
@@ -43,7 +43,7 @@ Agent が報告する値です。
 
 Hello と Heartbeat は、認証された Agent の Environment だけを更新します。他の Environment の `status`、`last_seen_at`、検出結果は変えません。
 
-| 条件 | デプロイ、Rollback、停止 |
+| 条件 | デプロイ、Rollback、停止、稼働中の設定変更、Volume の削除 |
 |---|---|
 | 対象アプリケーションの Environment が `fresh` であり、`status` が `connected` であり、登録した実行方式と検出結果がどちらも `standalone` | 受け付ける。Capability の `deploy` と `stop` は真 |
 | その Environment の行が無い、または `fresh` でない | 拒否する。Capability は両方偽 |
@@ -57,12 +57,12 @@ Hello と Heartbeat は、その Environment の `last_seen_at` を更新し、�
 
 ## 削除
 
-削除は、このシステムからの登録解除です。対象 Docker 上のコンテナ、イメージ、ボリュームは消しません。
+削除は、このシステムからの登録解除です。対象 Docker 上のコンテナ、イメージ、ボリューム、Network は消しません。
 
 | 対象 | 結果 |
 |---|---|
 | 名前 `local` | 409 `environment_protected`。行は残す |
-| アプリケーションまたは Job が紐づく Environment | 409 `environment_in_use`。行は残す |
+| アプリケーション、Job、または Volume の行が紐づく Environment | 409 `environment_in_use`。行は残す |
 | それ以外 | 204。フォームは一覧へ 303。Agent の行も消える |
 
 ## 権限
@@ -77,8 +77,8 @@ Environment の参照、登録、削除はログインした管理者が行い�
 | 名前が不正、または `local` | 400 | `invalid` |
 | 同じ名前がある | 409 | `name_in_use` |
 | 名前 `local` の削除 | 409 | `environment_protected` |
-| アプリケーションまたは Job が残っている削除 | 409 | `environment_in_use` |
+| アプリケーション、Job、または Volume の行が残っている削除 | 409 | `environment_in_use` |
 | 配置先の行が無い | 404 | `not_found` |
-| 対象 Environment が `fresh` でない状態でのデプロイ、Rollback、停止 | 409 | `agent_offline` |
+| 対象 Environment が `fresh` でない状態でのデプロイ、Rollback、停止、稼働中の設定変更、Volume の削除 | 409 | `agent_offline` |
 | 対象 Environment が `fresh` だが、`status` が `connected` でない、登録した実行方式が `standalone` でない、または検出結果が `standalone` でない | 409 | `mode_mismatch` |
 | 対象が無い | 404 | `not_found` |

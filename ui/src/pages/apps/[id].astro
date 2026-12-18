@@ -1,7 +1,7 @@
 ---
 import Base from "../../layouts/Base.astro";
 import {
-  appAccessURL,
+  appAccessURLs,
   canDeploy,
   canStop,
   desiredLabel,
@@ -39,9 +39,11 @@ const active = jobs.some((job) => job.status === "queued" || job.status === "run
 const message = errorMessage(Astro.url.searchParams.get("error"));
 const latest = deployments[0];
 const latestError = latest?.status === "failed" ? latest.error : "";
-const accessURL = app && env?.name === "local" ? appAccessURL(Astro.url, app.host_port) : "";
+const hostnames = detail.data?.hostnames ?? app?.hostnames ?? [];
+const accessURLs = app && env?.name === "local" ? appAccessURLs(Astro.url, app.host_port, hostnames) : [];
 const rollbackImage = detail.data?.rollback_image_ref ?? "";
 const deleteAllowed = stopAllowed && app?.desired_state === "stopped" && app.observed_status !== "running" && !active;
+const hostnameAllowed = env?.name === "local" && !active && (app?.observed_status !== "running" || deployAllowed);
 ---
 
 <Base title={app?.name ?? "アプリケーション"} email={me.data.email} refresh={active}>
@@ -73,7 +75,16 @@ const deleteAllowed = stopAllowed && app?.desired_state === "stopped" && app.obs
         <p>ブランチ {app.branch || "既定ブランチ"} / Dockerfile <code>{app.dockerfile_path}</code></p>
         <p>配置先 {env?.name || "—"}</p>
         <p>ホスト {app.host_port} → コンテナ {app.container_port}</p>
-        {accessURL ? <p>アクセス <a href={accessURL}>{accessURL}</a></p> : <p>アクセス URL は、配置先が local のときだけ表示します。</p>}
+        {accessURLs.length > 0 ? (
+          <div>
+            <p>アクセス</p>
+            <ul>
+              {accessURLs.map((item) => (
+                <li><a href={item}>{item}</a></li>
+              ))}
+            </ul>
+          </div>
+        ) : <p>配置先 {env?.name || "—"} / ホストポート {app.host_port}</p>}
         <p>Health {healthLabel(app.health_status)}</p>
         <p>イメージ {app.image_ref || "—"}</p>
         <p>コンテナ {app.container_id || "—"}</p>
@@ -94,6 +105,36 @@ const deleteAllowed = stopAllowed && app?.desired_state === "stopped" && app.obs
         </div>
         <p class="meta">削除は、停止が成功したあとにできます。配置先のローカルイメージも消します。</p>
       </section>
+
+      {env?.name === "local" && (
+        <section class="panel">
+          <h2>SSL ホスト名</h2>
+          <p class="meta">HTTP のアクセス URL は残します。追加した名前は https でリストに足します。</p>
+          {hostnames.length === 0 ? (
+            <p class="meta">SSL ホスト名はまだありません。</p>
+          ) : (
+            <ul>
+              {hostnames.map((hostname) => (
+                <li class="row">
+                  <a href={`https://${hostname}`}>{`https://${hostname}`}</a>
+                  <form method="post" action={`/api/v1/applications/${app.id}/hostnames/${encodeURIComponent(hostname)}/delete`}>
+                    <button class="danger" type="submit" disabled={!hostnameAllowed}>削除</button>
+                  </form>
+                </li>
+              ))}
+            </ul>
+          )}
+          <form method="post" action={`/api/v1/applications/${app.id}/hostnames`}>
+            <label>
+              ホスト名
+              <input name="hostname" required maxlength="253" placeholder="app.example.com" disabled={!hostnameAllowed} />
+            </label>
+            <div class="actions">
+              <button type="submit" disabled={!hostnameAllowed}>追加</button>
+            </div>
+          </form>
+        </section>
+      )}
 
       <section class="panel">
         <h2>ログ</h2>

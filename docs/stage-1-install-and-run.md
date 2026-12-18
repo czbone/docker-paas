@@ -1,15 +1,15 @@
 # Stage 1: 単一サーバーへの導入
 
 - ステータス: 確定
-- 更新日: 2026-12-17
+- 更新日: 2026-12-18
 
 この文書は、最初に動かす範囲の導入手順です。目的、構成、アプリケーションの規則、API は [確定資料の索引](README.md) にあります。Docker Standalone と Swarm を同じ基盤で扱う全体像は設計案のままで、[planning/docker-standalone-swarm-platform-spec.md](../planning/docker-standalone-swarm-platform-spec.md) にあります。
 
 ## この段階の範囲
 
-Linux サーバーへこのシステムを入れ、管理画面から公開 GitHub リポジトリを指定して、その Dockerfile でコンテナを起動します。管理画面はホストの `8000` 番で待ちます。Traefik は `80` と `443` で待ちます。SSL ホスト名の規則は [ドメインとプロキシ](03-specifications/domain-and-proxy.md) です。
+Linux サーバーへこのシステムを入れ、管理画面から公開 GitHub リポジトリを指定してコンテナを起動します。方式は Dockerfile の単一コンテナ、または Compose です。管理画面はホストの `8000` 番で待ちます。Traefik は `80` と `443` で待ちます。SSL ホスト名の規則は [ドメインとプロキシ](03-specifications/domain-and-proxy.md) です。上限、Volume、環境変数と Secret の規則は、それぞれの詳細仕様です。
 
-Redis、別の Container Registry、Swarm へのデプロイ、Organization / Project、非公開リポジトリ、Webhook、Compose による複数コンテナ、テンプレート、バックアップはこの段階に含めません。
+Redis、別の Container Registry、Swarm へのデプロイ、Organization / Project、非公開リポジトリ、Webhook、テンプレート、バックアップはこの段階に含めません。
 
 ## サーバーへの導入
 
@@ -33,7 +33,7 @@ sudo bash deploy/install.sh
 2. `docker info` と `docker compose version` が成功すれば、その Docker を使う。
 3. Docker が無い、または Compose プラグインが無い場合は、Debian または Ubuntu に Docker Engine と Compose プラグインを公式の apt リポジトリから入れる。それ以外のディストリビューションでは停止し、導入手順を表示する。デーモンが止まっているだけのときは起動を試みる。
 4. `/data/docker-paas` に秘密情報と `.env` を作る。秘密情報は `0600`、ディレクトリは `0700` です。再実行しても既存の秘密情報は上書きしません。
-5. `docker compose up -d --build` で PostgreSQL、Control Plane、Agent、管理 UI を起動する。
+5. `docker compose up -d --build` で PostgreSQL、Control Plane、Agent、管理 UI、Traefik を起動する。
 6. 管理画面の URL を表示する。初期パスワードは、その実行で新しく作ったときだけ表示する。
 
 ファイルの配置と環境変数は [導入構成](02-architecture/deployment-architecture.md) と [設定](04-technical/configuration.md) です。
@@ -60,7 +60,7 @@ docker compose -f deploy/compose.yaml --env-file .env up --build
 | リポジトリ | `https://github.com/czbone/docker-paas` |
 | Dockerfile | `examples/hello/Dockerfile` |
 | コンテナポート | `8080` |
-| ホストポート | `18080` など、8000 以外の空きポート |
+| ホストポート | `18080` など、8000 以外の空きポート。配置先が `local` のときは 80 と 443 も使わない |
 
 導入の確認がこのリポジトリの公開より先のときは、ルートに Dockerfile がある公開リポジトリで同じ操作を確認します。
 

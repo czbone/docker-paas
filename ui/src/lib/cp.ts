@@ -40,6 +40,7 @@ export interface Application {
   observed_at?: string | null;
   created_at: string;
   updated_at: string;
+  hostnames?: string[];
 }
 
 export interface Deployment {
@@ -76,6 +77,11 @@ export interface ApplicationDetail {
   deployments: Deployment[];
   jobs: Job[];
   rollback_image_ref: string;
+  hostnames: string[];
+}
+
+export interface Hostnames {
+  hostnames: string[];
 }
 
 function controlPlane(): string {
@@ -105,7 +111,7 @@ export const errorText: Record<string, string> = {
   invalid_repo: "公開 GitHub リポジトリの https://github.com/owner/repo 形式だけを受け付けます",
   invalid_branch: "ブランチ名に使えない文字が含まれています",
   invalid_dockerfile: "Dockerfile のパスはリポジトリ内の相対パスだけを指定できます",
-  invalid_port: "ポートは 1 から 65535 の整数です。8000 は管理画面が使用しています",
+  invalid_port: "ポートは 1 から 65535 の整数です。8000 は管理画面が使用しています。配置先が local のときは 80 と 443 も使えません",
   agent_offline: "Agent が接続されていません。しばらくしてから再度実行してください",
   mode_mismatch: "Docker の実行方式が登録内容と一致しないため、操作を止めています",
   port_in_use: "そのホストポートは別のアプリケーションが使用しています",
@@ -117,6 +123,7 @@ export const errorText: Record<string, string> = {
   application_name_in_use: "その名前のアプリケーションは既にあります",
   environment_protected: "インストール先の Environment は削除できません",
   environment_in_use: "アプリケーションが残っている Environment は削除できません",
+  hostname_in_use: "そのホスト名は使用されています",
   unauthorized: "ログインが必要です",
   invalid: "要求の形式を確認してください",
   error: "処理に失敗しました",
@@ -185,7 +192,11 @@ export function environmentLabel(env: Environment | undefined): { title: string;
 
 export function appAccessURL(pageURL: URL, hostPort: number): string {
   const host = pageURL.hostname.includes(":") ? `[${pageURL.hostname}]` : pageURL.hostname;
-  return `${pageURL.protocol}//${host}:${hostPort}`;
+  return `http://${host}:${hostPort}`;
+}
+
+export function appAccessURLs(pageURL: URL, hostPort: number, hostnames: string[] | undefined): string[] {
+  return [appAccessURL(pageURL, hostPort), ...(hostnames ?? []).map((hostname) => `https://${hostname}`)];
 }
 
 export function desiredLabel(value: string): string {
@@ -236,6 +247,8 @@ export function jobLabel(value: string): string {
       return "削除";
     case "rollback":
       return "ロールバック";
+    case "publish":
+      return "公開";
     default:
       return value;
   }

@@ -372,6 +372,99 @@ paths:
           description: 詳細へ移動する
         "401":
           description: ログインが必要
+  /api/v1/applications/{id}/config:
+    put:
+      summary: 上限、Volume、環境変数、Secret を変更する
+      parameters:
+        - $ref: "#/components/parameters/ApplicationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApplicationConfig"
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: "#/components/schemas/ApplicationConfig"
+      responses:
+        "200":
+          description: 稼働中でない。設定を確定した
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApplicationConfigView"
+        "202":
+          description: 稼働中。configure Job を作った。設定は成功まで変えない
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StopResponse"
+        "303":
+          description: フォームのとき詳細へ移動する
+        "400":
+          description: 入力が不正
+        "401":
+          description: ログインが必要
+        "404":
+          description: 見つからない
+        "409":
+          description: Job が実行中、または配置先が受け付けない
+  /api/v1/volumes:
+    get:
+      summary: Volume の一覧
+      responses:
+        "200":
+          description: 残っている Volume。アプリケーション削除後の行を含む
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Volume"
+        "401":
+          description: ログインが必要
+  /api/v1/volumes/{id}:
+    delete:
+      summary: Volume を明示削除する
+      parameters:
+        - $ref: "#/components/parameters/VolumeId"
+      responses:
+        "202":
+          description: volume_delete Job を作成した
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StopResponse"
+        "401":
+          description: ログインが必要
+        "404":
+          description: 見つからない
+        "409":
+          description: 停止が成功していない、Agent が操作できない、または実行中の処理がある
+  /api/v1/volumes/{id}/delete:
+    post:
+      summary: フォームから Volume を明示削除する
+      parameters:
+        - $ref: "#/components/parameters/VolumeId"
+      responses:
+        "303":
+          description: 詳細または Volume 一覧へ移動する
+        "401":
+          description: ログインが必要
+  /api/v1/audit-logs:
+    get:
+      summary: 監査ログ
+      responses:
+        "200":
+          description: 新しい順。最大 100 件
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AuditLog"
+        "401":
+          description: ログインが必要
   /api/v1/admin-hostnames:
     get:
       summary: 管理画面の SSL ホスト名
@@ -496,6 +589,24 @@ paths:
           description: 待機中の Job が無い
         "401":
           description: Agent トークンが不正
+  /api/v1/agent/jobs/{id}/runtime-config:
+    get:
+      summary: 実行中 Job の環境変数、Secret、上限、Volume
+      security:
+        - agentToken: []
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "200":
+          description: その Job が使う設定。Secret の値を含む
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RuntimeConfig"
+        "401":
+          description: Agent トークンが不正
+        "404":
+          description: Job が無い、完了している、または他の Environment である
   /api/v1/agent/jobs/{id}/result:
     post:
       summary: Job の結果を報告する
@@ -550,6 +661,12 @@ components:
         type: string
     Hostname:
       name: hostname
+      in: path
+      required: true
+      schema:
+        type: string
+    VolumeId:
+      name: id
       in: path
       required: true
       schema:
@@ -636,12 +753,36 @@ components:
           type: string
         dockerfile_path:
           type: string
+        runtime:
+          type: string
+          enum: [dockerfile, compose]
+        compose_path:
+          type: string
+        published_service:
+          type: string
         host_port:
           type: integer
         container_port:
           type: integer
         environment_id:
           type: string
+        cpu_limit:
+          type: string
+        memory_limit_mib:
+          type: integer
+          nullable: true
+        volumes:
+          type: array
+          items:
+            $ref: "#/components/schemas/VolumeMount"
+        env:
+          type: array
+          items:
+            $ref: "#/components/schemas/EnvVar"
+        secrets:
+          type: array
+          items:
+            $ref: "#/components/schemas/SecretInput"
     Application:
       type: object
       properties:
@@ -655,12 +796,24 @@ components:
           type: string
         dockerfile_path:
           type: string
+        runtime:
+          type: string
+          enum: [dockerfile, compose]
+        compose_path:
+          type: string
+        published_service:
+          type: string
         host_port:
           type: integer
         container_port:
           type: integer
         environment_id:
           type: string
+        cpu_limit:
+          type: string
+        memory_limit_mib:
+          type: integer
+          nullable: true
         desired_state:
           type: string
           enum: [running, stopped]
@@ -732,7 +885,7 @@ components:
           type: string
         type:
           type: string
-          enum: [deploy, rollback, stop, delete, publish]
+          enum: [deploy, rollback, stop, delete, publish, configure, volume_delete]
         status:
           type: string
           enum: [queued, running, succeeded, failed]
@@ -772,6 +925,24 @@ components:
           items:
             type: string
           description: 保存済みの SSL ホスト名。HTTP の既定 URL は含まない
+        volumes:
+          type: array
+          items:
+            $ref: "#/components/schemas/Volume"
+        env:
+          type: array
+          items:
+            $ref: "#/components/schemas/EnvVar"
+        secret_names:
+          type: array
+          items:
+            type: string
+          description: Secret の名前。値は含まない
+        services:
+          type: array
+          description: 方式が compose のときの補足。保存しなくてよい
+          items:
+            $ref: "#/components/schemas/ComposeServiceStatus"
     DeployResponse:
       type: object
       properties:
@@ -826,6 +997,8 @@ components:
                     type: string
                   application_id:
                     type: string
+                  service:
+                    type: string
     JobResult:
       type: object
       required: [status]
@@ -843,7 +1016,7 @@ components:
           type: string
         observed_status:
           type: string
-          description: deploy、rollback、publish の失敗でコンテナを削除済みのとき missing。省略または空は、アプリケーションの観測状態を変えない
+          description: deploy、rollback、publish、configure の失敗でコンテナを削除済みのとき missing。省略または空は、アプリケーションの観測状態を変えない
     HostnameBody:
       type: object
       additionalProperties: false
@@ -864,3 +1037,137 @@ components:
       properties:
         job:
           $ref: "#/components/schemas/Job"
+    VolumeMount:
+      type: object
+      additionalProperties: false
+      required: [name, path]
+      properties:
+        name:
+          type: string
+        path:
+          type: string
+        service:
+          type: string
+    Volume:
+      type: object
+      properties:
+        id:
+          type: string
+        application_id:
+          type: string
+          nullable: true
+        environment_id:
+          type: string
+        name:
+          type: string
+        path:
+          type: string
+        service:
+          type: string
+        docker_name:
+          type: string
+    EnvVar:
+      type: object
+      additionalProperties: false
+      required: [name, value]
+      properties:
+        name:
+          type: string
+        value:
+          type: string
+    SecretInput:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+        value:
+          type: string
+          description: 作成と更新の入力だけ。空の更新は今の値を残す
+    ApplicationConfig:
+      type: object
+      additionalProperties: false
+      properties:
+        cpu_limit:
+          type: string
+        memory_limit_mib:
+          type: integer
+          nullable: true
+        volumes:
+          type: array
+          items:
+            $ref: "#/components/schemas/VolumeMount"
+        env:
+          type: array
+          items:
+            $ref: "#/components/schemas/EnvVar"
+        secrets:
+          type: array
+          items:
+            $ref: "#/components/schemas/SecretInput"
+    ApplicationConfigView:
+      type: object
+      properties:
+        cpu_limit:
+          type: string
+        memory_limit_mib:
+          type: integer
+          nullable: true
+        volumes:
+          type: array
+          items:
+            $ref: "#/components/schemas/Volume"
+        env:
+          type: array
+          items:
+            $ref: "#/components/schemas/EnvVar"
+        secret_names:
+          type: array
+          items:
+            type: string
+    RuntimeConfig:
+      type: object
+      properties:
+        cpu_limit:
+          type: string
+        memory_limit_mib:
+          type: integer
+          nullable: true
+        volumes:
+          type: array
+          items:
+            $ref: "#/components/schemas/VolumeMount"
+        env:
+          type: array
+          items:
+            $ref: "#/components/schemas/EnvVar"
+        secrets:
+          type: array
+          items:
+            $ref: "#/components/schemas/EnvVar"
+    ComposeServiceStatus:
+      type: object
+      properties:
+        name:
+          type: string
+        status:
+          type: string
+    AuditLog:
+      type: object
+      properties:
+        id:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        action:
+          type: string
+        target_type:
+          type: string
+        target_id:
+          type: string
+        target_name:
+          type: string
+        result:
+          type: string

@@ -32,6 +32,8 @@ func TestExecuteRefusesChangeUnlessStandalone(t *testing.T) {
 		{name: "standalone stop enters runner", kind: "stop", state: "", want: "コンテナ名が不正なため停止しませんでした", enter: true},
 		{name: "swarm delete", kind: "delete", state: "active", want: "検出した実行方式が standalone ではないため実行しませんでした"},
 		{name: "standalone delete rejects an empty application", kind: "delete", state: "inactive", want: "アプリケーション ID が不正なため削除しませんでした", enter: true},
+		{name: "swarm publish", kind: "publish", state: "active", want: "検出した実行方式が standalone ではないため実行しませんでした"},
+		{name: "standalone publish rejects a bad image", kind: "publish", state: "inactive", want: "付け替えるイメージが不正なため実行しませんでした", enter: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

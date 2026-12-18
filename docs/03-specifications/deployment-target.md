@@ -1,7 +1,7 @@
 # Deployment Target
 
 - ステータス: 確定
-- 更新日: 2026-12-17
+- 更新日: 2026-12-18
 
 Deployment Target は、1 件の Application を 1 件の Docker Environment へ置く配置です。同じ Application を複数の Environment へ同時に置くことはしません。配置先は作成時に選び、その後は変えません。
 

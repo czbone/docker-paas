@@ -1,7 +1,7 @@
 # HTTP API
 
 - ステータス: 確定
-- 更新日: 2026-12-17
+- 更新日: 2026-12-18
 
 ブラウザは管理 UI の `/api/v1` を呼びます。管理 UI が Control Plane へ中継します。リクエストと応答のスキーマは [openapi.yaml](../openapi.yaml) です。
 
@@ -24,7 +24,7 @@ JSON の本文は 1 MiB までです。未知のフィールドは拒否し、40
 | 同じ削除のフォーム | `POST /api/v1/platform-environments/{id}/delete` | 303 で `/environments` |
 | アプリ一覧 | `GET /api/v1/applications` | 200。ログ本文は空 |
 | 作成 | `POST /api/v1/applications` | JSON は 201 と `DeployResponse`。フォームは詳細へ 303 |
-| 詳細 | `GET /api/v1/applications/{id}` | 200。アプリ、直近の Deployment、直近 20 件の Job、`rollback_image_ref`、`hostnames` |
+| 詳細 | `GET /api/v1/applications/{id}` | 200。アプリ、直近の Deployment、直近 20 件の Job、`rollback_image_ref`、`hostnames`、上限、Volume、環境変数、Secret の名前 |
 | 再デプロイ | `POST /api/v1/applications/{id}/deployments` | JSON は 202 と `DeployResponse`。フォームは詳細へ 303 |
 | Rollback | `POST /api/v1/applications/{id}/rollback` | JSON は 202 と `DeployResponse`。フォームは詳細へ 303 |
 | 停止 | `POST /api/v1/applications/{id}/stop` | JSON は 202 と `StopResponse`（`job`）。フォームは詳細へ 303 |
@@ -34,6 +34,11 @@ JSON の本文は 1 MiB までです。未知のフィールドは拒否し、40
 | SSL ホスト名の追加 | `POST /api/v1/applications/{id}/hostnames` | 稼働中の JSON は 202 と Job。それ以外の JSON は 200 とホスト名の配列。フォームは詳細へ 303。本文は `hostname` |
 | SSL ホスト名の削除 | `DELETE /api/v1/applications/{id}/hostnames/{hostname}` | 稼働中は 202 と Job。それ以外は 200 とホスト名の配列 |
 | 同じ削除のフォーム | `POST /api/v1/applications/{id}/hostnames/{hostname}/delete` | 303 で詳細 |
+| 設定変更 | `PUT /api/v1/applications/{id}/config` | 稼働中の JSON は 202 と Job。それ以外の JSON は 200 と確定した設定。フォームは詳細へ 303 |
+| Volume 一覧 | `GET /api/v1/volumes` | 200 と配列。アプリケーション削除後に残った Volume を含む |
+| Volume の削除 | `DELETE /api/v1/volumes/{id}` | JSON は 202 と Job |
+| 同じ削除のフォーム | `POST /api/v1/volumes/{id}/delete` | 303。アプリケーションが残っていれば詳細、無ければ Volume 一覧 |
+| 監査ログ | `GET /api/v1/audit-logs` | 200 と新しい順の配列。最大 100 件 |
 | 管理画面の SSL ホスト名一覧 | `GET /api/v1/admin-hostnames` | 200 と配列 |
 | 管理画面の SSL ホスト名の追加 | `POST /api/v1/admin-hostnames` | JSON は 201 と配列。本文は `hostname`。フォームは設定へ 303 |
 | 管理画面の SSL ホスト名の削除 | `DELETE /api/v1/admin-hostnames/{hostname}` | JSON は 204 |
@@ -44,7 +49,7 @@ JSON の本文は 1 MiB までです。未知のフィールドは拒否し、40
 
 登録の JSON 成功は 201 です。応答の `agent_token` はこのときだけ含めます。詳細と一覧には含めません。フォームから登録する場合、管理 UI がこの JSON を受け、トークンをクエリに載せずに一度だけ表示します。名前の規則と削除の拒否は [Docker Environment](../03-specifications/docker-environment.md) です。
 
-作成、Rollback、ログイン、SSL ホスト名の追加、管理画面の SSL ホスト名の追加は JSON と `application/x-www-form-urlencoded` を受けます。Environment の登録は JSON だけを受けます。作成の本文には `environment_id` が必要です。ホスト名の規則は [ドメインとプロキシ](../03-specifications/domain-and-proxy.md) です。
+作成、Rollback、ログイン、SSL ホスト名の追加、管理画面の SSL ホスト名の追加、設定変更は JSON と `application/x-www-form-urlencoded` を受けます。Environment の登録は JSON だけを受けます。作成の本文には `environment_id` が必要です。ホスト名の規則は [ドメインとプロキシ](../03-specifications/domain-and-proxy.md) です。設定変更の規則は [アプリケーション](../03-specifications/application-management.md) です。詳細と設定の応答に Secret の値は含めません。
 
 ## Agent
 
@@ -55,9 +60,10 @@ JSON の本文は 1 MiB までです。未知のフィールドは拒否し、40
 | Hello | `POST /api/v1/agent/hello` | 200 と Environment |
 | Heartbeat | `POST /api/v1/agent/heartbeat` | 204 |
 | Job 取得 | `GET /api/v1/agent/jobs` | 200 と Job。無ければ 204 |
+| 実行用の設定 | `GET /api/v1/agent/jobs/{id}/runtime-config` | 200 と環境変数、Secret、上限、Volume。その Job の Environment の Agent だけ |
 | 結果 | `POST /api/v1/agent/jobs/{id}/result` | 204。完了済みの再報告も 204 |
 
-結果の `status` は `succeeded` または `failed` です。`observed_status` は、`deploy`、`rollback`、`publish` が削除済みで未起動の失敗のとき `missing` です。省略または空のときは、アプリケーションの Observed State を変えません。`publish` の成功のときだけ、ホスト名のリストを payload の内容で確定します。
+結果の `status` は `succeeded` または `failed` です。`observed_status` は、`deploy`、`rollback`、`publish`、`configure` が削除済みで未起動の失敗のとき `missing` です。省略または空のときは、アプリケーションの Observed State を変えません。`publish` の成功のときだけ、ホスト名のリストを payload の内容で確定します。`configure` の成功のときだけ、設定を payload の内容で確定します。`volume_delete` の成功のときだけ、Volume の行を消します。
 
 ## 共通の拒否
 
@@ -70,11 +76,11 @@ JSON の本文は 1 MiB までです。未知のフィールドは拒否し、40
 | `name_in_use` | 409 | Environment の名前が使用されている |
 | `application_name_in_use` | 409 | アプリケーションの名前が使用されている |
 | `environment_protected` | 409 | 名前 `local` は削除できない |
-| `environment_in_use` | 409 | アプリケーションまたは Job が残っている Environment は削除できない |
+| `environment_in_use` | 409 | アプリケーション、Job、または Volume の行が残っている Environment は削除できない |
 | `port_in_use` | 409 | 同じ Environment でホストポートが使用されている |
 | `hostname_in_use` | 409 | 同じホスト名がアプリケーションまたは管理画面にある |
 | `job_active` | 409 | 実行中の処理が終わるまで待つ |
-| `not_stopped` | 409 | アプリケーションは停止が成功するまで削除できない |
+| `not_stopped` | 409 | アプリケーションは停止が成功するまで削除できない。Volume の削除も、アプリケーションが残っているときは停止が成功するまで受け付けない |
 | `not_found` | 404 | 見つからない |
 | `invalid` | 400 | 形式が不正 |
 | `invalid_name` など | 400 | [アプリケーション](../03-specifications/application-management.md) の入力 |

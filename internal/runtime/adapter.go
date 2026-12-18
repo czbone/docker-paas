@@ -26,6 +26,7 @@ type ContainerSpec struct {
 	HostPort      int
 	ContainerPort int
 	Labels        map[string]string
+	Network       string
 }
 
 // Reader is the common read surface. Hello and Heartbeat use it for any detected mode.

@@ -41,6 +41,11 @@ type Backend interface {
 	DeleteApplication(ctx context.Context, id string) (store.Job, error)
 	GetDeployment(ctx context.Context, id string) (store.Deployment, error)
 	Logs(ctx context.Context, id string) (store.LogView, error)
+	AddApplicationHostname(ctx context.Context, id, hostname string) (store.HostnameChange, error)
+	DeleteApplicationHostname(ctx context.Context, id, hostname string) (store.HostnameChange, error)
+	ListAdminHostnames(ctx context.Context) ([]string, error)
+	AddAdminHostname(ctx context.Context, hostname string) ([]string, error)
+	DeleteAdminHostname(ctx context.Context, hostname string) error
 	Hello(ctx context.Context, environmentID string, rep store.EngineReport) (store.Environment, error)
 	Heartbeat(ctx context.Context, environmentID string, rep store.EngineReport) error
 	ClaimJob(ctx context.Context, environmentID string) (store.Job, error)
@@ -52,13 +57,25 @@ type Backend interface {
 
 // Server is the control plane HTTP API.
 type Server struct {
-	backend    Backend
-	agentToken string
+	backend      Backend
+	agentToken   string
+	traefikDir   string
+	certResolver string
+	uiURL        string
 }
 
 // New returns an API server.
 func New(backend Backend, agentToken string) *Server {
-	return &Server{backend: backend, agentToken: agentToken}
+	return &Server{backend: backend, agentToken: agentToken, uiURL: "http://ui:8000"}
+}
+
+// SetProxy configures Traefik file updates for management hostnames.
+func (s *Server) SetProxy(dir, certResolver, uiURL string) {
+	s.traefikDir = dir
+	s.certResolver = certResolver
+	if uiURL != "" {
+		s.uiURL = uiURL
+	}
 }
 
 // Routes returns the HTTP handler.
@@ -83,6 +100,13 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/applications/{id}", s.requireUser(s.deleteApplication))
 	mux.HandleFunc("POST /api/v1/applications/{id}/delete", s.requireUser(s.deleteApplication))
 	mux.HandleFunc("GET /api/v1/applications/{id}/logs", s.requireUser(s.logs))
+	mux.HandleFunc("POST /api/v1/applications/{id}/hostnames", s.requireUser(s.addApplicationHostname))
+	mux.HandleFunc("DELETE /api/v1/applications/{id}/hostnames/{hostname}", s.requireUser(s.deleteApplicationHostname))
+	mux.HandleFunc("POST /api/v1/applications/{id}/hostnames/{hostname}/delete", s.requireUser(s.deleteApplicationHostname))
+	mux.HandleFunc("GET /api/v1/admin-hostnames", s.requireUser(s.listAdminHostnames))
+	mux.HandleFunc("POST /api/v1/admin-hostnames", s.requireUser(s.addAdminHostname))
+	mux.HandleFunc("DELETE /api/v1/admin-hostnames/{hostname}", s.requireUser(s.deleteAdminHostname))
+	mux.HandleFunc("POST /api/v1/admin-hostnames/{hostname}/delete", s.requireUser(s.deleteAdminHostname))
 	mux.HandleFunc("GET /api/v1/deployments/{id}", s.requireUser(s.getDeployment))
 	mux.HandleFunc("POST /api/v1/agent/hello", s.agentHello)
 	mux.HandleFunc("POST /api/v1/agent/heartbeat", s.agentHeartbeat)
@@ -188,6 +212,10 @@ func (s *Server) writeErr(w http.ResponseWriter, r *http.Request, err error, for
 		status = http.StatusConflict
 		code = "not_stopped"
 		msg = "停止してから削除してください"
+	case errors.Is(err, store.ErrHostnameInUse):
+		status = http.StatusConflict
+		code = "hostname_in_use"
+		msg = "そのホスト名は使用されています"
 	case errors.Is(err, store.ErrNameInUse):
 		status = http.StatusConflict
 		code = "name_in_use"

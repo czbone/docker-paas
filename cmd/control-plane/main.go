@@ -38,10 +38,24 @@ func main() {
 	if _, err := st.EnsureLocalAgent(ctx, cfg.agentToken); err != nil && !errors.Is(err, store.ErrNotFound) {
 		log.Fatal(err)
 	}
+	if cfg.acmeEmail != "" {
+		st.SetCertResolver("letsencrypt")
+	}
+	api := controlplane.New(st, cfg.agentToken)
+	resolver := ""
+	if cfg.acmeEmail != "" {
+		resolver = "letsencrypt"
+	}
+	api.SetProxy(cfg.traefikDir, resolver, cfg.uiURL)
+	if cfg.traefikDir != "" {
+		if err := api.SyncAdminRoutes(ctx); err != nil {
+			log.Fatal(err)
+		}
+	}
 
 	srv := &http.Server{
 		Addr:              cfg.httpAddr,
-		Handler:           controlplane.New(st, cfg.agentToken).Routes(),
+		Handler:           api.Routes(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,
@@ -65,6 +79,9 @@ type config struct {
 	adminEmail    string
 	adminPassword string
 	httpAddr      string
+	acmeEmail     string
+	traefikDir    string
+	uiURL         string
 }
 
 func loadConfig() (config, error) {
@@ -74,6 +91,9 @@ func loadConfig() (config, error) {
 		adminEmail:    strings.ToLower(strings.TrimSpace(os.Getenv("ADMIN_EMAIL"))),
 		adminPassword: os.Getenv("ADMIN_INITIAL_PASSWORD"),
 		httpAddr:      os.Getenv("HTTP_ADDR"),
+		acmeEmail:     strings.TrimSpace(os.Getenv("ACME_EMAIL")),
+		traefikDir:    strings.TrimSpace(os.Getenv("TRAEFIK_DYNAMIC_DIR")),
+		uiURL:         strings.TrimSpace(os.Getenv("ADMIN_UI_URL")),
 	}
 	if cfg.adminEmail == "" {
 		cfg.adminEmail = "admin@localhost"

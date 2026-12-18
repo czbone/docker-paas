@@ -1,7 +1,7 @@
 # 設定
 
 - ステータス: 確定
-- 更新日: 2026-12-17
+- 更新日: 2026-12-18
 
 導入時のファイル配置は [導入構成](../02-architecture/deployment-architecture.md) です。
 
@@ -15,6 +15,9 @@
 | `ADMIN_INITIAL_PASSWORD` | 利用者がゼロのとき | 初期パスワード。利用者がいれば未使用 |
 | `HTTP_ADDR` | いいえ | 待受アドレス。Compose では `:8080` |
 | `ACME_EMAIL` | いいえ | Traefik の ACME 連絡用メール。空または未設定のときは証明書を請求しない |
+| `TRAEFIK_DYNAMIC_DIR` | いいえ | 管理画面ホスト名の Traefik ファイルを書くディレクトリ。Compose では `/etc/traefik/dynamic` |
+| `ADMIN_UI_URL` | いいえ | Traefik が管理 UI へ渡す URL。Compose では `http://ui:8000` |
+| `CONFIG_KEY` | Secret を保存するとき | アプリケーションの Secret を暗号化する鍵。空のときは Secret の保存を拒否する |
 
 Compose の PostgreSQL は、ユーザー `dockerpaas`、データベース `dockerpaas`、パスワード `POSTGRES_PASSWORD` です。
 

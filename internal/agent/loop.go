@@ -269,7 +269,7 @@ func (a *Agent) execute(ctx context.Context, job *remoteJob) {
 	defer cancel()
 	result := Result{Status: "failed", Error: "未対応のジョブです"}
 	switch job.Type {
-	case "deploy", "rollback", "stop", "delete":
+	case "deploy", "rollback", "stop", "delete", "publish":
 		if refused, blocked := a.refuseChange(jobCtx); blocked {
 			result = refused
 			break
@@ -295,6 +295,13 @@ func (a *Agent) execute(ctx context.Context, job *remoteJob) {
 				result = failedResult("ジョブの内容を読めませんでした", "")
 			} else {
 				result = a.runner.Delete(jobCtx, payload)
+			}
+		case "publish":
+			var payload jobspec.Publish
+			if err := json.Unmarshal(job.Payload, &payload); err != nil {
+				result = failedResult("ジョブの内容を読めませんでした", "")
+			} else {
+				result = a.runner.Publish(jobCtx, payload)
 			}
 		default:
 			var payload jobspec.Stop

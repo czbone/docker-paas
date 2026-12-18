@@ -53,6 +53,19 @@ func (stubBackend) GetDeployment(context.Context, string) (store.Deployment, err
 func (stubBackend) Logs(context.Context, string) (store.LogView, error) {
 	return store.LogView{}, store.ErrNotFound
 }
+func (stubBackend) AddApplicationHostname(context.Context, string, string) (store.HostnameChange, error) {
+	return store.HostnameChange{}, store.ErrNotFound
+}
+func (stubBackend) DeleteApplicationHostname(context.Context, string, string) (store.HostnameChange, error) {
+	return store.HostnameChange{}, store.ErrNotFound
+}
+func (stubBackend) ListAdminHostnames(context.Context) ([]string, error) {
+	return []string{}, nil
+}
+func (stubBackend) AddAdminHostname(context.Context, string) ([]string, error) {
+	return nil, store.ErrInvalid
+}
+func (stubBackend) DeleteAdminHostname(context.Context, string) error { return store.ErrNotFound }
 func (stubBackend) GetEnvironment(context.Context, string) (store.Environment, error) {
 	return store.Environment{}, store.ErrNotFound
 }

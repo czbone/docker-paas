@@ -16,7 +16,13 @@ import (
 
 // Store is the PostgreSQL persistence for the control plane.
 type Store struct {
-	pool *pgxpool.Pool
+	pool         *pgxpool.Pool
+	certResolver string
+}
+
+// SetCertResolver records the Traefik certificate resolver used on local containers.
+func (s *Store) SetCertResolver(name string) {
+	s.certResolver = name
 }
 
 // Open connects to PostgreSQL, retrying while the database starts.

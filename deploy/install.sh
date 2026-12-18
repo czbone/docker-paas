@@ -159,11 +159,16 @@ prepare_secrets() {
   done
 
   local admin_email="${ADMIN_EMAIL:-admin@localhost}"
+  local acme_email="${ACME_EMAIL:-}"
+  if [[ -z "$acme_email" && -f "${data_dir}/.env" ]]; then
+    acme_email=$(awk -F= '/^ACME_EMAIL=/{print substr($0,12)}' "${data_dir}/.env" | tr -d '\r')
+  fi
   cat > "${data_dir}/.env" <<EOF
 POSTGRES_PASSWORD=$(tr -d '\n' < "${data_dir}/secrets/postgres_password")
 AGENT_TOKEN=$(tr -d '\n' < "${data_dir}/secrets/agent_token")
 ADMIN_EMAIL=${admin_email}
 ADMIN_INITIAL_PASSWORD=$(tr -d '\n' < "${data_dir}/secrets/admin_password")
+ACME_EMAIL=${acme_email}
 EOF
   chmod 600 "${data_dir}/.env"
 }

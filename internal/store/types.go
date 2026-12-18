@@ -24,6 +24,7 @@ var (
 	ErrEnvironmentInUse     = errors.New("environment in use")
 	ErrNothingToRollback    = errors.New("nothing to rollback")
 	ErrNotStopped           = errors.New("not stopped")
+	ErrHostnameInUse        = errors.New("hostname in use")
 )
 
 // User is an administrator.
@@ -66,6 +67,7 @@ type Application struct {
 	ObservedAt     *time.Time `json:"observed_at"`
 	CreatedAt      time.Time  `json:"created_at"`
 	UpdatedAt      time.Time  `json:"updated_at"`
+	Hostnames      []string   `json:"hostnames"`
 }
 
 // Deployment is one requested rollout.
@@ -106,6 +108,14 @@ type ApplicationDetail struct {
 	Deployments      []Deployment `json:"deployments"`
 	Jobs             []Job        `json:"jobs"`
 	RollbackImageRef string       `json:"rollback_image_ref"`
+	Hostnames        []string     `json:"hostnames"`
+}
+
+// HostnameChange is the result of adding or removing an application hostname.
+// Job is set when a publish job was queued.
+type HostnameChange struct {
+	Hostnames []string
+	Job       *Job
 }
 
 // LogView is the stored log tail.

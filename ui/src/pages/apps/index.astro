@@ -2,7 +2,7 @@
 import Base from "../../layouts/Base.astro";
 import {
   anyDeployable,
-  appAccessURL,
+  appAccessURLs,
   environmentByID,
   environmentLabel,
   formatTime,
@@ -65,7 +65,7 @@ const deployAllowed = anyDeployable(envs.data);
             <p class="meta">{app.repo_url}</p>
             <p class="meta">配置先 {target?.name || "—"} / ホスト {app.host_port} → コンテナ {app.container_port}</p>
             <p class="meta">Health {healthLabel(app.health_status)}</p>
-            {localTarget ? <p class="meta">{appAccessURL(Astro.url, app.host_port)}</p> : null}
+            {localTarget ? appAccessURLs(Astro.url, app.host_port, app.hostnames).map((item) => <p class="meta">{item}</p>) : <p class="meta">ホストポート {app.host_port}</p>}
           </a>
         );
       })}

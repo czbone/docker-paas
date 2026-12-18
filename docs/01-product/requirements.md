@@ -1,7 +1,7 @@
 # 要件
 
 - ステータス: 確定
-- 更新日: 2026-12-17
+- 更新日: 2026-12-18
 
 この文書は、現在の確定範囲で満たす要件です。導入手順は [stage-1-install-and-run.md](../stage-1-install-and-run.md)、機能ごとの規則は [03-specifications](../03-specifications)、契約は [04-technical](../04-technical) にあります。
 
@@ -31,17 +31,21 @@
 
 ## アプリケーション
 
-- 公開 GitHub リポジトリの URL、任意のブランチ、Dockerfile のパス、ホストポート、コンテナポート、配置先を検証して保存する。
+- 公開 GitHub リポジトリの URL、任意のブランチ、方式、パス、ホストポート、コンテナポート、配置先を検証して保存する。方式は `dockerfile` または `compose` である。
 - 作成と同時に、選んだ Environment へデプロイする。
 - 同じ定義で再デプロイできる。
 - 直前に起動できたローカルイメージへ、明示的に Rollback できる。
 - コンテナを停止して削除できる。
-- 停止が成功したアプリケーションは、記録とローカルイメージを削除できる。
+- 停止が成功したアプリケーションは、記録とローカルイメージを削除できる。Volume は残す。
 - 状態、Health、ログの末尾を表示できる。配置先が `local` のときは、HTTP のホストとホストポートを表示できる。
 - 配置先が `local` のアプリケーションへ、作成後に SSL 用のホスト名を追加し、削除できる。
 - 管理画面の設定で、SSL 用のホスト名を追加し、削除できる。既定の入口は HTTP の 8000 番のままである。
+- 任意の CPU 上限とメモリ上限を付け、作成後に変えられる。
+- named Volume を付け、作成後に変えられる。停止と記録の削除では Volume を残し、明示したときだけ消す。
+- 環境変数と Secret を付け、作成後に変えられる。Secret の値は再表示しない。
+- ログインした管理者の変更操作を監査ログに残し、参照できる。
 - 同一アプリケーションに待機中または実行中の処理があるあいだは、次のデプロイ、Rollback、停止を受け付けない。
 
 ## この範囲に含めないもの
 
-Redis、Container Registry、Build Worker、環境変数と Secret、追加 Environment の Traefik、DNS-01、ワイルドカード証明書、Swarm へのデプロイ、Swarm の Service、Stack、Node、Task の閲覧、1 つのアプリケーションの複数配置、Organization / Project、非公開リポジトリ、Webhook、Compose による複数コンテナ、テンプレート、バックアップ、監査ログ、ロール分割、mTLS、Health 異常時の自動 Rollback と外部検査。
+Redis、Container Registry、Build Worker、追加 Environment の Traefik、DNS-01、ワイルドカード証明書、Swarm へのデプロイ、Swarm の Service、Stack、Node、Task の閲覧、1 つのアプリケーションの複数配置、Organization / Project、非公開リポジトリ、Webhook、テンプレート、バックアップ、メトリクス、障害通知、Network と Volume の汎用 CRUD、bind mount、ロール分割、mTLS、Health 異常時の自動 Rollback と外部検査。

@@ -34,6 +34,13 @@ func (s *Store) CreateApplication(ctx context.Context, in AppInput) (Application
 		return Application{}, Deployment{}, Job{}, err
 	}
 	envID := normalized.EnvironmentID
+	envName, err := environmentNameTx(ctx, tx, envID)
+	if err != nil {
+		return Application{}, Deployment{}, Job{}, err
+	}
+	if err := validate.RejectLocalHostPort(envName, normalized.HostPort); err != nil {
+		return Application{}, Deployment{}, Job{}, err
+	}
 	if err := rejectDuplicateApplication(ctx, tx, normalized.Name, envID, normalized.HostPort); err != nil {
 		return Application{}, Deployment{}, Job{}, err
 	}
@@ -60,6 +67,7 @@ func (s *Store) CreateApplication(ctx context.Context, in AppInput) (Application
 	if err := insertDeployment(ctx, tx, depID, appID, "deploy", normalized); err != nil {
 		return Application{}, Deployment{}, Job{}, err
 	}
+	network, resolver := s.placementNetwork(envName)
 	payload, err := json.Marshal(jobspec.Deploy{
 		ApplicationID:  appID,
 		DeploymentID:   depID,
@@ -69,6 +77,9 @@ func (s *Store) CreateApplication(ctx context.Context, in AppInput) (Application
 		HostPort:       normalized.HostPort,
 		ContainerPort:  normalized.ContainerPort,
 		ContainerName:  name,
+		Network:        network,
+		Hostnames:      []string{},
+		CertResolver:   resolver,
 	})
 	if err != nil {
 		return Application{}, Deployment{}, Job{}, err
@@ -117,6 +128,14 @@ func (s *Store) Redeploy(ctx context.Context, appID string) (Application, Deploy
 	if err := rejectActiveJob(ctx, tx, appID); err != nil {
 		return Application{}, Deployment{}, Job{}, err
 	}
+	envName, err := environmentNameTx(ctx, tx, envID)
+	if err != nil {
+		return Application{}, Deployment{}, Job{}, err
+	}
+	hostnames, err := listHostnamesTx(ctx, tx, appID)
+	if err != nil {
+		return Application{}, Deployment{}, Job{}, err
+	}
 	if _, err := tx.Exec(ctx, `UPDATE applications SET desired_state='running', updated_at=now() WHERE id=$1`, appID); err != nil {
 		return Application{}, Deployment{}, Job{}, err
 	}
@@ -128,6 +147,7 @@ func (s *Store) Redeploy(ctx context.Context, appID string) (Application, Deploy
 	if err != nil {
 		return Application{}, Deployment{}, Job{}, err
 	}
+	network, resolver := s.placementNetwork(envName)
 	payload, err := json.Marshal(jobspec.Deploy{
 		ApplicationID:  appID,
 		DeploymentID:   depID,
@@ -137,6 +157,9 @@ func (s *Store) Redeploy(ctx context.Context, appID string) (Application, Deploy
 		HostPort:       in.HostPort,
 		ContainerPort:  in.ContainerPort,
 		ContainerName:  name,
+		Network:        network,
+		Hostnames:      hostnames,
+		CertResolver:   resolver,
 	})
 	if err != nil {
 		return Application{}, Deployment{}, Job{}, err
@@ -317,6 +340,14 @@ func (s *Store) Rollback(ctx context.Context, appID string) (Application, Deploy
 	if err := rejectActiveJob(ctx, tx, appID); err != nil {
 		return Application{}, Deployment{}, Job{}, err
 	}
+	envName, err := environmentNameTx(ctx, tx, envID)
+	if err != nil {
+		return Application{}, Deployment{}, Job{}, err
+	}
+	hostnames, err := listHostnamesTx(ctx, tx, appID)
+	if err != nil {
+		return Application{}, Deployment{}, Job{}, err
+	}
 	var image string
 	err = tx.QueryRow(ctx, `
 		SELECT image_ref FROM deployments
@@ -341,6 +372,7 @@ func (s *Store) Rollback(ctx context.Context, appID string) (Application, Deploy
 	if err != nil {
 		return Application{}, Deployment{}, Job{}, err
 	}
+	network, resolver := s.placementNetwork(envName)
 	payload, err := json.Marshal(jobspec.Rollback{
 		ApplicationID: appID,
 		DeploymentID:  depID,
@@ -348,6 +380,9 @@ func (s *Store) Rollback(ctx context.Context, appID string) (Application, Deploy
 		HostPort:      in.HostPort,
 		ContainerPort: in.ContainerPort,
 		ContainerName: name,
+		Network:       network,
+		Hostnames:     hostnames,
+		CertResolver:  resolver,
 	})
 	if err != nil {
 		return Application{}, Deployment{}, Job{}, err
@@ -378,7 +413,13 @@ func (s *Store) ListApplications(ctx context.Context) ([]Application, error) {
 		app.LogTail = ""
 		out = append(out, app)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := s.attachHostnames(ctx, out); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // GetApplication returns the application, recent deployments, and recent jobs.
@@ -402,7 +443,11 @@ func (s *Store) GetApplication(ctx context.Context, appID string) (ApplicationDe
 	if err != nil {
 		return ApplicationDetail{}, err
 	}
-	return ApplicationDetail{Application: app, Deployments: deps, Jobs: jobs, RollbackImageRef: rollbackImage}, nil
+	hostnames := app.Hostnames
+	if hostnames == nil {
+		hostnames = []string{}
+	}
+	return ApplicationDetail{Application: app, Deployments: deps, Jobs: jobs, RollbackImageRef: rollbackImage, Hostnames: hostnames}, nil
 }
 
 // GetDeployment returns one deployment.
@@ -499,8 +544,9 @@ func (s *Store) FinishJob(ctx context.Context, environmentID, jobID string, res 
 	defer tx.Rollback(ctx)
 	var status, appID, jobType, ownerID string
 	var depID *string
-	err = tx.QueryRow(ctx, `SELECT status, application_id, deployment_id, type, environment_id FROM jobs WHERE id=$1 FOR UPDATE`, jobID).
-		Scan(&status, &appID, &depID, &jobType, &ownerID)
+	var payload []byte
+	err = tx.QueryRow(ctx, `SELECT status, application_id, deployment_id, type, environment_id, payload FROM jobs WHERE id=$1 FOR UPDATE`, jobID).
+		Scan(&status, &appID, &depID, &jobType, &ownerID, &payload)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
@@ -573,6 +619,29 @@ func (s *Store) FinishJob(ctx context.Context, environmentID, jobID string, res 
 	case "delete":
 		if res.Status == "succeeded" {
 			_, err = tx.Exec(ctx, `DELETE FROM applications WHERE id=$1`, appID)
+		}
+	case "publish":
+		if res.Status == "succeeded" {
+			_, err = tx.Exec(ctx, `
+				UPDATE applications
+				SET container_id=$2, observed_status='running', desired_state='running',
+				    health_status='none', log_tail=CASE WHEN $3 <> '' THEN $3 ELSE log_tail END,
+				    observed_at=now(), updated_at=now()
+				WHERE id=$1
+			`, appID, res.ContainerID, res.Logs)
+			if err == nil {
+				err = applyPublishedHostnames(ctx, tx, appID, payload)
+			}
+		} else if res.ObservedStatus == "missing" {
+			_, err = tx.Exec(ctx, `
+				UPDATE applications
+				SET observed_status='missing', container_id='', health_status='none',
+				    log_tail=CASE WHEN $2 <> '' THEN $2 ELSE log_tail END,
+				    observed_at=now(), updated_at=now()
+				WHERE id=$1
+			`, appID, res.Logs)
+		} else if res.Logs != "" {
+			_, err = tx.Exec(ctx, `UPDATE applications SET log_tail=$2, updated_at=now() WHERE id=$1`, appID, res.Logs)
 		}
 	}
 	if err != nil {
@@ -695,7 +764,15 @@ func (s *Store) getApp(ctx context.Context, appID string) (Application, error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Application{}, ErrNotFound
 	}
-	return app, err
+	if err != nil {
+		return Application{}, err
+	}
+	hostnames, err := s.applicationHostnames(ctx, app.ID)
+	if err != nil {
+		return Application{}, err
+	}
+	app.Hostnames = hostnames
+	return app, nil
 }
 
 func (s *Store) listDeployments(ctx context.Context, appID string) ([]Deployment, error) {
@@ -779,6 +856,9 @@ func scanApplication(row pgx.Row) (Application, error) {
 		&app.EnvironmentID, &app.DesiredState, &app.ObservedStatus, &app.HealthStatus, &app.ContainerID, &app.ImageRef, &app.LogTail,
 		&app.ObservedAt, &app.CreatedAt, &app.UpdatedAt,
 	)
+	if app.Hostnames == nil {
+		app.Hostnames = []string{}
+	}
 	return app, err
 }
 

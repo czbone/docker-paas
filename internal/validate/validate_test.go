@@ -85,4 +85,30 @@ func TestNormalizeApp(t *testing.T) {
 	if _, err := NormalizeApp(AppInput{Name: "ok", RepoURL: "https://github.com/a/b", HostPort: 8000, ContainerPort: 80}); err == nil {
 		t.Fatal("port 8000 accepted")
 	}
+	if err := RejectLocalHostPort("local", 80); err == nil {
+		t.Fatal("local port 80 accepted")
+	}
+	if err := RejectLocalHostPort("edge", 80); err != nil {
+		t.Fatal(err)
+	}
+	if got := Message("invalid_port"); got != "ポートは 1 から 65535 の整数です。8000 は管理画面が使用しています。配置先が local のときは 80 と 443 も使えません" {
+		t.Fatalf("invalid_port message %q", got)
+	}
+}
+
+func TestHostname(t *testing.T) {
+	got, err := NormalizeHostname(" App.Example.COM ")
+	if err != nil || got != "app.example.com" {
+		t.Fatalf("%q %v", got, err)
+	}
+	for _, name := range []string{"app.example.com", "a-b.example.co.jp"} {
+		if !ValidHostname(name) {
+			t.Fatalf("rejected %q", name)
+		}
+	}
+	for _, name := range []string{"", "localhost", "app", "*.example.com", "-app.example.com", "app-.example.com", "app.example.com:443", "https://app.example.com", "app.example.com/path", "127.0.0.1", "app..example.com", "app.example.com."} {
+		if ValidHostname(name) {
+			t.Fatalf("accepted %q", name)
+		}
+	}
 }

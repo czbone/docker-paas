@@ -1,9 +1,11 @@
 # データベース
 
 - ステータス: 確定
-- 更新日: 2026-12-17
+- 更新日: 2026-12-18
 
-スキーマの正本は [db/migrations/001_init.sql](../../db/migrations/001_init.sql)、[db/migrations/002_environment_scope.sql](../../db/migrations/002_environment_scope.sql)、[db/migrations/003_deployment_target.sql](../../db/migrations/003_deployment_target.sql)、[db/migrations/004_application_name.sql](../../db/migrations/004_application_name.sql)、[db/migrations/005_delete_job.sql](../../db/migrations/005_delete_job.sql) です。Control Plane は起動時に、未適用の SQL をファイル名順に適用します。
+スキーマの正本は [db/migrations/001_init.sql](../../db/migrations/001_init.sql)、[db/migrations/002_environment_scope.sql](../../db/migrations/002_environment_scope.sql)、[db/migrations/003_deployment_target.sql](../../db/migrations/003_deployment_target.sql)、[db/migrations/004_application_name.sql](../../db/migrations/004_application_name.sql)、[db/migrations/005_delete_job.sql](../../db/migrations/005_delete_job.sql)、[db/migrations/006_hostnames.sql](../../db/migrations/006_hostnames.sql) です。Control Plane は起動時に、未適用の SQL をファイル名順に適用します。
+
+方式、上限、Volume、環境変数、Secret、監査ログ、Job の種類 `configure` と `volume_delete` は、次のマイグレーションで足します。その SQL ファイルはまだ置きません。既存のアプリケーションは、方式 `dockerfile`、上限なし、Volume なし、環境変数なし、Secret なしとして扱います。
 
 ## 表
 
@@ -13,10 +15,17 @@
 | `sessions` | `id` はセッショントークンの SHA-256。利用者の削除で消える。期限は `expires_at` |
 | `docker_environments` | Docker Platform Environment。名前は一意。実行方式は `standalone` または `swarm` |
 | `agents` | Environment に 1 件。Environment の削除で消える。`token_hash` は Bearer token の SHA-256。NULL は未設定。非 NULL は一意 |
-| `applications` | 定義、Desired State、Observed State、`health_status`、コンテナ ID、Image Ref、ログ末尾、所属 Environment。名前は一意。ホストポートは同じ Environment 内で一意で、1〜65535 |
+| `applications` | 定義、方式、上限、Desired State、Observed State、`health_status`、コンテナ ID、Image Ref、ログ末尾、所属 Environment。名前は一意。ホストポートは同じ Environment 内で一意で、1〜65535。方式は `dockerfile` または `compose` |
 | `deployment_targets` | Application と Environment の配置。`application_id` は一意。Environment の削除は `RESTRICT`。アプリケーションの削除で消える |
-| `deployments` | デプロイまたは Rollback の要求と結果。状態は `queued`、`running`、`succeeded`、`failed`。`action` は `deploy` または `rollback` |
-| `jobs` | Agent が取得する処理。現在の SQL の種類は `deploy`、`rollback`、`stop`、`delete`。状態は Deployment と同じ 4 つ。所属 Environment を持つ。`payload` と `result` は JSON。`publish` は次のマイグレーションで加える |
+| `deployments` | デプロイまたは Rollback の要求と結果。状態は `queued`、`running`、`succeeded`、`failed`。`action` は `deploy` または `rollback`。方式が `compose` のときは、サービスごとのローカルタグも持つ |
+| `application_hostnames` | アプリケーションに保存した SSL ホスト名。`hostname` は一意。アプリケーションの削除で消える |
+| `admin_hostnames` | 管理画面の設定に保存した SSL ホスト名。`hostname` は一意 |
+| `application_volumes` | named Volume。アプリケーションの削除では消さない。Environment の削除は `RESTRICT`。名前は同じアプリケーションの中で一意 |
+| `application_env` | 環境変数。平文。アプリケーションの削除で消える。名前は同じアプリケーションの中で一意 |
+| `application_secrets` | Secret の暗号文。アプリケーションの削除で消える。名前は同じアプリケーションの中で一意。値は API に出さない |
+| `application_config_pending` | 稼働中の設定変更が確定するまでの値。成功または失敗で消える |
+| `audit_logs` | 管理者の変更操作。削除しない |
+| `jobs` | Agent が取得する処理。種類は `deploy`、`rollback`、`stop`、`delete`、`publish`、`configure`、`volume_delete`。状態は Deployment と同じ 4 つ。所属 Environment を持つ。`payload` と `result` は JSON。payload に Secret の値は入れない |
 
 `docker_environments` と `agents` が、この範囲の正本の表名です。`platform_environments` への改名はしません。`docker_environments` は共通管理モデル上の Docker Platform Environment に相当する名前です。この範囲では Organization、Project、Application Environment は実装しません。Deployment Target は `deployment_targets` です。
 
@@ -25,6 +34,8 @@
 `applications.environment_id` と `jobs.environment_id` は `docker_environments` を参照し、削除は `RESTRICT` です。Job の Environment は、作成時のアプリケーションの Environment と同じです。既存のアプリケーションと Job は、名前 `local` の Environment に紐づけます。アプリケーションがあるのに `local` が無いときは、`002` の適用を失敗させます。
 
 `agents.environment_id` は一意です。1 Environment に Agent は 1 件です。
+
+`application_volumes.application_id` は、アプリケーションが残っているあいだその行を参照します。アプリケーションの削除後は空でよく、`environment_id` と名前は残します。Volume の行が残る Environment は削除できません。
 
 この範囲の `002` は列と制約の追加です。名前 `local` 以外の Environment が無いとき、次の逆 SQL で `002` の適用前へ戻せます。適用器は前進だけなので、この SQL は起動時に実行しません。実行したあとは `schema_migrations` から `002_environment_scope.sql` を削除します。
 
@@ -75,21 +86,21 @@ Desired State は `running` または `stopped` です。Observed State にデ�
 - `deployments (application_id, created_at DESC)`
 - `jobs (status, created_at)`
 - `jobs (environment_id, status, created_at)`
-- アプリケーションを削除すると、その Deployment Target、Deployment、Job、SSL ホスト名も削除されます。削除を受け付ける条件は [アプリケーション](../03-specifications/application-management.md) です。SSL ホスト名の表は、次のマイグレーションで追加します。
-- Environment を削除すると Agent も削除されます。アプリケーションまたは Job が残る Environment は、API が削除を拒否します。外部キーも `RESTRICT` です。
+- `audit_logs (created_at DESC)`
+- アプリケーションを削除すると、その Deployment Target、Deployment、Job、SSL ホスト名、環境変数、Secret も削除されます。Volume の行は残します。削除を受け付ける条件は [アプリケーション](../03-specifications/application-management.md) です。
+- Environment を削除すると Agent も削除されます。アプリケーション、Job、または Volume の行が残る Environment は、API が削除を拒否します。外部キーも `RESTRICT` です。
 
-## 次のマイグレーションで追加するもの
+`006` は SSL ホスト名の 2 表と、Job の種類 `publish` です。HTTP の既定 URL は列にしません。ホスト名は 2 表を通して一意です。追加の前に両方を読み、どちらかにあれば拒否します。`publish` の Job が残っているときは、種類を戻す逆 SQL を使わず、PostgreSQL のボリュームを `006` 適用前の状態へ復元します。適用器は前進だけなので、この SQL は起動時に実行しません。実行したあとは `schema_migrations` から `006_hostnames.sql` を削除します。
 
-SSL ホスト名は、次の 2 表です。SQL ファイルは実装時に追加します。この節を書いた時点では、上の正本のファイル一覧に含めていません。
+```sql
+ALTER TABLE jobs DROP CONSTRAINT jobs_type_check;
+ALTER TABLE jobs ADD CONSTRAINT jobs_type_check CHECK (type IN ('deploy', 'rollback', 'stop', 'delete'));
+DROP TABLE admin_hostnames;
+DROP TABLE application_hostnames;
+```
 
-`application_hostnames` は、アプリケーションに保存した SSL ホスト名です。`hostname` は一意です。アプリケーションの削除で消えます。HTTP の既定 URL は列にしません。
-
-`admin_hostnames` は、管理画面の設定に保存した SSL ホスト名です。`hostname` は一意です。
-
-ホスト名は 2 表を通して一意です。追加の前に両方を読み、どちらかにあれば拒否します。API は一意制約違反を拒否理由にしません。
-
-`jobs` の種類に `publish` を加えます。`publish` の Job が残っているときは、種類を戻す逆 SQL を使わず、PostgreSQL のボリュームをその適用前の状態へ復元します。
+次のマイグレーションを戻すときは、`configure` または `volume_delete` の Job、方式が `compose` のアプリケーション、Volume、環境変数、Secret、監査ログが残っていれば、逆 SQL を使わず、PostgreSQL のボリュームをその適用前へ復元します。
 
 ## このスキーマがまだ持たないもの
 
-Secret の暗号文、監査ログ、Registry のイメージ参照、Swarm の Node や Service の表。1 つのアプリケーションに複数の Deployment Target を持たせることはしません。利用者の証明書ファイル、DNS-01 の資格情報も持ちません。
+Registry のイメージ参照、Swarm の Node や Service の表、メトリクス、バックアップ。1 つのアプリケーションに複数の Deployment Target を持たせることはしません。利用者の証明書ファイル、DNS-01 の資格情報も持ちません。

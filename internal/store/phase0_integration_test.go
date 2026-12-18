@@ -688,6 +688,9 @@ func isolateApplications(t *testing.T, s *Store) {
 	if _, err := s.pool.Exec(context.Background(), `DELETE FROM applications`); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := s.pool.Exec(context.Background(), `DELETE FROM admin_hostnames`); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func deleteEnvironment(t *testing.T, s *Store) {

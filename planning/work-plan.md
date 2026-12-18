@@ -2,7 +2,7 @@
 
 ## 基準
 
-- 実装対象は、[確定資料](../docs/README.md)に記載された「単一 Linux サーバー、Standalone Docker Engine、公開 GitHub リポジトリからの単一コンテナ起動」です。
+- 実装対象は、[確定資料](../docs/README.md)に記載された範囲です。単一 Linux サーバー、Standalone Docker Engine、公開 GitHub リポジトリからの起動です。方式は Dockerfile の単一コンテナ、または Compose です。
 - [Docker Standalone / Swarm 統合管理プラットフォーム仕様書](docker-standalone-swarm-platform-spec.md)、[Platform Management Model](platform-management-model.md)、[Kubernetes future support](kubernetes-future-support.md)は設計案または将来検討資料です。確定仕様への実装ではなく、別途確定手順を経てから採用します。
 - 次の作業は完了済みです。[開発状況](../docs/reviews/2026-12-10-stage-1-status.md)
   - 単一 Linux サーバーへの導入
@@ -138,7 +138,14 @@
 
 目的は、デプロイ済みアプリケーションを継続運用できる機能を段階的に追加することです。
 
-確定した切片は、配置先 `local` の配信 URL と管理画面の SSL ホスト名です。正本は [ドメインとプロキシ](../docs/03-specifications/domain-and-proxy.md) です。ヘルスチェックの受動観測とログ末尾は、それより前の確定仕様のままです。リソース制限、Network と Volume、メトリクスと障害通知、Backup と Restore、Application テンプレートは、まだ確定していません。
+確定した切片は次です。
+
+- 配置先 `local` の配信 URL と管理画面の SSL ホスト名。正本は [ドメインとプロキシ](../docs/03-specifications/domain-and-proxy.md) です。
+- CPU とメモリの上限。正本は [リソース制限](../docs/03-specifications/resource-limits.md) です。
+- Network と Volume。汎用 CRUD は置きません。正本は [Network](../docs/03-specifications/networking.md) と [Volume](../docs/03-specifications/storage.md) です。
+- この切片に必要な拡張。Compose の追加方式、環境変数と Secret、監査ログ。正本は [Compose ランタイム](../docs/03-specifications/compose-runtime.md)、[環境変数と Secret](../docs/03-specifications/config-and-secrets.md)、[監査ログ](../docs/03-specifications/audit-log.md) です。
+
+ヘルスチェックの受動観測とログ末尾は、それより前の確定仕様のままです。メトリクスと障害通知、Backup と Restore、Application テンプレートは、まだ確定していません。
 
 優先順は次のとおりです。
 
@@ -152,25 +159,24 @@
 
 ### 作業
 
-- Traefikを導入する前に、StandaloneのDocker ProviderとSwarmのProvider設定の差を確定する。
-- HTTPS、Secure Cookie、公開Agent通信の保護を、運用要件と合わせて設計する。
+- 確定した切片を、関連する確定仕様と実装の差分が無い状態まで実装する。
 - Backup/Restoreの対象、Volumeのホスト依存、復元時の影響、確認手順を仕様化する。
-- リソース制限をStandaloneとSwarmで意味が異なる設定として明示する。
 - テンプレートの入力、実行可能コマンド、Secret露出リスクを検証する。
+- メトリクスと障害通知の対象、保存、通知先を仕様化する。
 
 ### 前提
 
-Phase 5 でドメインと HTTPS を確定するとき、次を仕様に含める。
+ドメインと HTTPS の確定では、次を仕様に含めた。
 
 - アプリケーションの公開は Traefik 経由にする。
 - 管理画面は、HTTPS が使えないときの非常用として、HTTP の待受を残す。
 - 管理画面とアプリケーションへの到達可否は、レンタルサーバーなどのパケットフィルターで制御する。docker-paas はポートの開閉をしない。
-- Secure Cookie と公開時の Agent 通信の保護は、非常用の HTTP でログインできることと一緒に決める。
+- Secure Cookie は、非常用の HTTP でログインできることと一緒に決めた。公開時の Agent 通信の保護は、この切片では扱わない。
 
 ### 完了条件
 
 - 各機能について、対象Runtime、失敗時の状態、セキュリティ要件が確定している。
-- ロールバック、復元、テンプレート実行は、事前確認と監査可能な操作記録を持つ。
+- ロールバック、復元、テンプレート実行は、事前確認と監査可能な操作記録を持つ。復元とテンプレートは、まだ確定していない。
 - 確定仕様外の機能を暗黙的に有効化しない。
 
 ## Phase 6：将来拡張

@@ -242,6 +242,14 @@ func (d *Docker) RunContainer(ctx context.Context, spec ContainerSpec) (string, 
 			"RestartPolicy": map[string]string{"Name": "unless-stopped"},
 		},
 	}
+	if spec.Network != "" {
+		payload["HostConfig"].(map[string]any)["NetworkMode"] = spec.Network
+		payload["NetworkingConfig"] = map[string]any{
+			"EndpointsConfig": map[string]any{
+				spec.Network: map[string]any{},
+			},
+		}
+	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return "", err

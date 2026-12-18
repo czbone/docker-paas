@@ -45,8 +45,29 @@ export const onRequest = defineMiddleware(async (context, next) => {
     out.append(key, value);
   });
   const cookies = typeof upstream.headers.getSetCookie === "function" ? upstream.headers.getSetCookie() : [];
+  const secure = uiReceivedHTTPS(request, url);
   for (const cookie of cookies) {
-    out.append("set-cookie", cookie);
+    out.append("set-cookie", withCookieSecure(cookie, secure));
   }
   return new Response(upstream.body, { status: upstream.status, headers: out });
 });
+
+function uiReceivedHTTPS(request: Request, url: URL): boolean {
+  const host = request.headers.get("host") ?? "";
+  if (host.endsWith(":8000") || url.port === "8000") {
+    return false;
+  }
+  const forwarded = request.headers.get("x-forwarded-proto");
+  if (forwarded) {
+    return forwarded.split(",")[0]?.trim().toLowerCase() === "https";
+  }
+  return url.protocol === "https:";
+}
+
+function withCookieSecure(cookie: string, secure: boolean): string {
+  const parts = cookie.split(";").map((part) => part.trim()).filter((part) => part && part.toLowerCase() !== "secure");
+  if (secure) {
+    parts.push("Secure");
+  }
+  return parts.join("; ");
+}

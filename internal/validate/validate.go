@@ -59,6 +59,83 @@ func NormalizeApp(in AppInput) (AppInput, error) {
 	return in, nil
 }
 
+// RejectLocalHostPort refuses 80 and 443 on the install target.
+func RejectLocalHostPort(environmentName string, hostPort int) error {
+	if environmentName == "local" && (hostPort == 80 || hostPort == 443) {
+		return coded("invalid_port", "配置先が local のとき、80 と 443 は Traefik が使用しています")
+	}
+	return nil
+}
+
+// NormalizeHostname lowercases and checks an SSL hostname.
+func NormalizeHostname(raw string) (string, error) {
+	name := strings.ToLower(strings.TrimSpace(raw))
+	if !ValidHostname(name) {
+		return "", coded("invalid", "ホスト名の形式を確認してください")
+	}
+	return name, nil
+}
+
+// ValidHostname reports whether name is a DNS hostname this system accepts.
+func ValidHostname(name string) bool {
+	if len(name) < 1 || len(name) > 253 || !strings.Contains(name, ".") {
+		return false
+	}
+	if strings.ContainsAny(name, "*/:[]") || strings.Contains(name, "..") {
+		return false
+	}
+	if ipLike(name) {
+		return false
+	}
+	labels := strings.Split(name, ".")
+	if len(labels) < 2 {
+		return false
+	}
+	for _, label := range labels {
+		if !validHostnameLabel(label) {
+			return false
+		}
+	}
+	return true
+}
+
+func validHostnameLabel(label string) bool {
+	if len(label) < 1 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+		return false
+	}
+	for i := 0; i < len(label); i++ {
+		c := label[i]
+		ok := (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func ipLike(name string) bool {
+	parts := strings.Split(name, ".")
+	if len(parts) != 4 {
+		return false
+	}
+	for _, part := range parts {
+		if part == "" {
+			return false
+		}
+		n := 0
+		for i := 0; i < len(part); i++ {
+			if part[i] < '0' || part[i] > '9' {
+				return false
+			}
+			n = n*10 + int(part[i]-'0')
+			if n > 255 {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // ValidName allows letters, digits, spaces, and a few separators.
 func ValidName(s string) bool {
 	runes := []rune(s)
@@ -183,7 +260,7 @@ func Message(code string) string {
 	case "invalid_dockerfile":
 		return "Dockerfile のパスはリポジトリ内の相対パスだけを指定できます"
 	case "invalid_port":
-		return "ポートは 1 から 65535 の整数です。8000 は管理画面が使用しています"
+		return "ポートは 1 から 65535 の整数です。8000 は管理画面が使用しています。配置先が local のときは 80 と 443 も使えません"
 	default:
 		return fmt.Sprintf("入力を確認してください (%s)", code)
 	}
