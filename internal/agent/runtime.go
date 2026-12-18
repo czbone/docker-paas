@@ -144,7 +144,14 @@ func (r *Runner) deployCompose(ctx context.Context, p jobspec.Deploy, dest strin
 		if err := r.Engine.PullImage(ctx, svc.Image); err != nil {
 			return failedResult("イメージの取得に失敗しました: "+err.Error(), logs.String())
 		}
-		refs[name] = svc.Image
+		tag, err := id.ComposeImageRef(p.ApplicationID, name, p.DeploymentID)
+		if err != nil {
+			return failedResult("イメージ名が不正です", logs.String())
+		}
+		if err := r.Engine.TagImage(ctx, svc.Image, tag); err != nil {
+			return failedResult("イメージのタグ付けに失敗しました: "+err.Error(), logs.String())
+		}
+		refs[name] = tag
 	}
 	order, err := compose.StartOrder(file)
 	if err != nil {
@@ -311,7 +318,7 @@ func volumeServices(volumes []validate.VolumeMount) []string {
 // Configure recreates running containers with the new runtime settings.
 func (r *Runner) Configure(ctx context.Context, p jobspec.Configure) Result {
 	name, err := id.ContainerName(p.ApplicationID)
-	if err != nil || p.ContainerName != name || !ownedImageRef(p.ApplicationID, p.ImageRef) {
+	if err != nil || p.ContainerName != name || !usableJobImage(p.ApplicationID, p.Runtime, p.ImageRef, p.PublishedService, p.ImageRefs) {
 		return failedResult("付け替えるイメージが不正なため実行しませんでした", "")
 	}
 	if p.Runtime == "compose" {

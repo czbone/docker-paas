@@ -264,7 +264,7 @@ func (d *Docker) RunContainer(ctx context.Context, spec ContainerSpec) (string, 
 		endpoints := map[string]any{}
 		for _, network := range networks {
 			endpoint := map[string]any{}
-			if len(spec.Aliases) > 0 {
+			if len(spec.Aliases) > 0 && network != "bridge" {
 				endpoint["Aliases"] = spec.Aliases
 			}
 			endpoints[network] = endpoint
@@ -316,6 +316,28 @@ func (d *Docker) PullImage(ctx context.Context, ref string) error {
 		return readAPIError(resp)
 	}
 	return readPullStream(resp.Body)
+}
+
+// TagImage adds a local tag to an image already on this engine.
+func (d *Docker) TagImage(ctx context.Context, source, target string) error {
+	ctx, cancel := context.WithTimeout(ctx, apiTimeout)
+	defer cancel()
+	repo, tag := splitPullRef(target)
+	if repo == "" || tag == "" {
+		return errors.New("invalid image tag")
+	}
+	query := url.Values{}
+	query.Set("repo", repo)
+	query.Set("tag", tag)
+	resp, err := d.do(ctx, http.MethodPost, "/images/"+url.PathEscape(source)+"/tag?"+query.Encode(), nil, "")
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		return readAPIError(resp)
+	}
+	return nil
 }
 
 func pullImageQuery(ref string) url.Values {

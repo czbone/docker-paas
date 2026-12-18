@@ -177,6 +177,11 @@ func (d *gateDocker) PullImage(context.Context, string) error {
 	return nil
 }
 
+func (d *gateDocker) TagImage(context.Context, string, string) error {
+	d.calls = append(d.calls, "tag")
+	return nil
+}
+
 func (d *gateDocker) EnsureNetwork(context.Context, string, string) error {
 	d.calls = append(d.calls, "network")
 	return nil

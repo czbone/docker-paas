@@ -58,9 +58,25 @@ docker compose -f deploy/compose.yaml --env-file .env up --build
 | 項目 | 値 |
 |---|---|
 | リポジトリ | `https://github.com/czbone/docker-paas` |
+| 方式 | `dockerfile` |
 | Dockerfile | `examples/hello/Dockerfile` |
 | コンテナポート | `8080` |
 | ホストポート | `18080` など、8000 以外の空きポート。配置先が `local` のときは 80 と 443 も使わない |
+
+[examples/compose-hello](../examples/compose-hello) は、公開するサービス `web` が 8080 番で `hello from docker-paas compose` を返し、`sidecar` は内部ネットワークだけで動きます。
+
+| 項目 | 値 |
+|---|---|
+| リポジトリ | `https://github.com/czbone/docker-paas` |
+| 方式 | `compose` |
+| Compose ファイル | `examples/compose-hello/compose.yaml` |
+| 公開するサービス | `web` |
+| コンテナポート | `8080` |
+| ホストポート | `18082` など、空きポート |
+
+[examples/compose-image](../examples/compose-image) は、`image` だけのサービスを Pull して起動します。公開するサービスは `web`、コンテナポートは `80` です。
+
+[examples/compose-pull-timeout](../examples/compose-pull-timeout) は、Pull が終わらないときの打ち切り確認用です。配置先の Docker ホストで、`127.0.0.1:5001` が接続を受けたまま応答しないときに使います。通常の起動確認には使いません。
 
 導入の確認がこのリポジトリの公開より先のときは、ルートに Dockerfile がある公開リポジトリで同じ操作を確認します。
 

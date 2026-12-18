@@ -305,6 +305,72 @@ func TestBuildImageRejectsOversizedContext(t *testing.T) {
 	}
 }
 
+func TestTagImagePostsRepoAndTag(t *testing.T) {
+	var path, query string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/version" {
+			_ = json.NewEncoder(w).Encode(map[string]string{"ApiVersion": "1.44"})
+			return
+		}
+		path = r.URL.Path
+		query = r.URL.RawQuery
+		w.WriteHeader(http.StatusCreated)
+	}))
+	defer srv.Close()
+	target := "docker-paas/app-11111111-1111-4111-8111-111111111111-web:22222222-2222-4222-8222-222222222222"
+	if err := testDocker(srv).TagImage(context.Background(), "nginx", target); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(path, "/images/nginx/tag") {
+		t.Fatalf("path %s", path)
+	}
+	if !strings.Contains(query, "repo=docker-paas%2Fapp-11111111-1111-4111-8111-111111111111-web") || !strings.Contains(query, "tag=22222222-2222-4222-8222-222222222222") {
+		t.Fatalf("query %s", query)
+	}
+}
+
+func TestRunContainerOmitsAliasesOnDefaultBridge(t *testing.T) {
+	var created map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/version" {
+			_ = json.NewEncoder(w).Encode(map[string]string{"ApiVersion": "1.44"})
+			return
+		}
+		if r.Method == http.MethodPost && strings.Contains(r.URL.Path, "/containers/create") {
+			if err := json.NewDecoder(r.Body).Decode(&created); err != nil {
+				t.Errorf("decode: %v", err)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]string{"Id": "cid"})
+			return
+		}
+		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/start") {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	_, err := testDocker(srv).RunContainer(context.Background(), ContainerSpec{
+		Name:     "docker-paas-app-app",
+		Image:    "nginx",
+		Networks: []string{"docker-paas-net-app", "bridge"},
+		Aliases:  []string{"service1"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	networking, _ := created["NetworkingConfig"].(map[string]any)
+	endpoints, _ := networking["EndpointsConfig"].(map[string]any)
+	internal, _ := endpoints["docker-paas-net-app"].(map[string]any)
+	bridge, _ := endpoints["bridge"].(map[string]any)
+	if _, ok := internal["Aliases"]; !ok {
+		t.Fatalf("internal endpoint %+v", internal)
+	}
+	if _, ok := bridge["Aliases"]; ok {
+		t.Fatalf("bridge endpoint %+v", bridge)
+	}
+}
+
 func testDocker(srv *httptest.Server) *Docker {
 	docker := NewDocker("unused")
 	docker.baseURL = srv.URL

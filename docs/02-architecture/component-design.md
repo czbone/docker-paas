@@ -10,7 +10,7 @@
 | Database | PostgreSQL 16 | 利用者、セッション、Environment、Agent、アプリケーション、Deployment Target、Deployment、Job、ホスト名、Volume、環境変数、Secret、監査ログ |
 | Agent | Go | 自 Environment の Docker の検査、自 Environment の Job の取得、git clone、イメージビルド、Compose の検証と起動、保存済みローカルイメージでの Rollback、`publish`、`configure`、Standalone Adapter によるコンテナの起動と削除、Volume と内部ネットワーク、ログ取得、Health を含む結果の報告 |
 | Traefik | Traefik | インストール先の 80 と 443。Docker Provider でアプリケーションのラベルを読み、ファイル設定で管理画面のホスト名を管理 UI へ渡す。証明書は ACME HTTP-01 |
-| サンプル | [examples/hello](../../examples/hello) | ポート 8080 で応答する最小の Dockerfile アプリ |
+| サンプル | [examples/hello](../../examples/hello)、[examples/compose-hello](../../examples/compose-hello)、[examples/compose-image](../../examples/compose-image)、[examples/compose-pull-timeout](../../examples/compose-pull-timeout) | Dockerfile と Compose の最小アプリ。Pull の打ち切り確認用も含む |
 
 コンテナの作成と削除で Docker Engine API を呼ぶのは Agent だけです。Control Plane は Docker Socket を持ちません。Traefik は発見のためにインストール先の Socket を読みます。規則は [ドメインとプロキシ](../03-specifications/domain-and-proxy.md) です。
 

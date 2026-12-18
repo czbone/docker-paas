@@ -40,3 +40,28 @@ func TestLoadRejectsBindAndPorts(t *testing.T) {
 		t.Fatal("bind accepted")
 	}
 }
+
+func TestLoadExampleComposeFiles(t *testing.T) {
+	root := filepath.Join("..", "..")
+	hello, err := Load(root, "examples/compose-hello/compose.yaml", "web", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hello.Services["web"].Build == nil || hello.Services["sidecar"].Build == nil {
+		t.Fatalf("%+v", hello.Services)
+	}
+	image, err := Load(root, "examples/compose-image/compose.yaml", "web", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if image.Services["web"].Image != "nginx:1.27-alpine" {
+		t.Fatalf("%+v", image.Services)
+	}
+	timeout, err := Load(root, "examples/compose-pull-timeout/compose.yaml", "web", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if timeout.Services["web"].Image != "127.0.0.1:5001/hang:latest" {
+		t.Fatalf("%+v", timeout.Services)
+	}
+}

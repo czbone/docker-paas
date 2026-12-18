@@ -77,6 +77,11 @@ func (f *fakeEngine) PullImage(context.Context, string) error {
 	return nil
 }
 
+func (f *fakeEngine) TagImage(_ context.Context, _, target string) error {
+	f.calls = append(f.calls, "tag:"+target)
+	return nil
+}
+
 func (f *fakeEngine) EnsureNetwork(context.Context, string, string) error {
 	f.calls = append(f.calls, "network")
 	return nil
@@ -567,6 +572,56 @@ func TestDeployComposeAppliesFileEnvThenOverrides(t *testing.T) {
 	}
 	if result.ComposeRuntime["web"].Env[0] != "FROM_FILE=file" {
 		t.Fatalf("runtime %+v", result.ComposeRuntime)
+	}
+	dbTag, err := id.ComposeImageRef(job.ApplicationID, "db", job.DeploymentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	webTag, err := id.ComposeImageRef(job.ApplicationID, "web", job.DeploymentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.ImageRefs["db"] != dbTag || result.ImageRefs["web"] != webTag || result.ImageRef != webTag {
+		t.Fatalf("refs %+v image %s", result.ImageRefs, result.ImageRef)
+	}
+}
+
+func TestConfigureComposeAcceptsPulledImage(t *testing.T) {
+	engine := &fakeEngine{imageFound: true, id: "configured"}
+	appID := id.New()
+	name, err := id.ContainerName(appID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := (&Runner{Engine: engine}).Configure(context.Background(), jobspec.Configure{
+		ApplicationID:    appID,
+		ImageRef:         "nginx",
+		HostPort:         18083,
+		ContainerPort:    80,
+		ContainerName:    name,
+		Network:          "docker-paas",
+		Runtime:          "compose",
+		PublishedService: "service1",
+		ImageRefs:        map[string]string{"service1": "nginx", "service2": "mysql"},
+	})
+	if result.Status != "succeeded" || result.ContainerID != "configured" || result.ImageRef != "nginx" {
+		t.Fatalf("%+v", result)
+	}
+}
+
+func TestDeleteSkipsPulledComposeImages(t *testing.T) {
+	appID := id.New()
+	image, err := id.ComposeImageRef(appID, "web", id.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine := &fakeEngine{}
+	result := (&Runner{Engine: engine}).Delete(context.Background(), jobspec.Delete{
+		ApplicationID: appID,
+		ImageRefs:     []string{"nginx", image, "mysql"},
+	})
+	if result.Status != "succeeded" || stringsJoin(engine.calls) != "rmi:"+image {
+		t.Fatalf("%+v calls %v", result, engine.calls)
 	}
 }
 

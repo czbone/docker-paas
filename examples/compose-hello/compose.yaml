@@ -1,0 +1,7 @@
+services:
+  web:
+    build: .
+    depends_on:
+      - sidecar
+  sidecar:
+    build: ./sidecar

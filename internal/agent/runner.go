@@ -46,6 +46,7 @@ type builder interface {
 	RunContainer(ctx context.Context, spec ContainerSpec) (string, error)
 	ContainerLogs(ctx context.Context, id string) (string, error)
 	PullImage(ctx context.Context, ref string) error
+	TagImage(ctx context.Context, source, target string) error
 	EnsureNetwork(ctx context.Context, name, applicationID string) error
 	RemoveNetwork(ctx context.Context, name string) error
 	EnsureVolume(ctx context.Context, name, applicationID string) error
@@ -161,7 +162,7 @@ func (r *Runner) Deploy(ctx context.Context, p jobspec.Deploy) Result {
 // Rollback replaces the container with an image already stored on this engine.
 func (r *Runner) Rollback(ctx context.Context, p jobspec.Rollback) Result {
 	name, err := id.ContainerName(p.ApplicationID)
-	if err != nil || p.ContainerName != name || !ownedImageRef(p.ApplicationID, p.ImageRef) {
+	if err != nil || p.ContainerName != name || !usableJobImage(p.ApplicationID, p.Runtime, p.ImageRef, p.PublishedService, p.ImageRefs) {
 		return failedResult("戻すイメージが不正なため実行しませんでした", "")
 	}
 	if p.Runtime == "compose" {
@@ -214,7 +215,7 @@ func (r *Runner) Rollback(ctx context.Context, p jobspec.Rollback) Result {
 // Publish recreates a running local container with the next hostname labels.
 func (r *Runner) Publish(ctx context.Context, p jobspec.Publish) Result {
 	name, err := id.ContainerName(p.ApplicationID)
-	if err != nil || p.ContainerName != name || !ownedImageRef(p.ApplicationID, p.ImageRef) {
+	if err != nil || p.ContainerName != name || !usableJobImage(p.ApplicationID, p.Runtime, p.ImageRef, p.PublishedService, p.ImageRefs) {
 		return failedResult("付け替えるイメージが不正なため実行しませんでした", "")
 	}
 	found, err := r.Engine.ImageExists(ctx, p.ImageRef)
@@ -320,6 +321,36 @@ func ownedImageRef(appID, image string) bool {
 	return ok && service != "" && id.Valid(dep)
 }
 
+func pulledComposeImage(image string) bool {
+	image = strings.TrimSpace(image)
+	if image == "" || strings.ContainsAny(image, " \t\n") {
+		return false
+	}
+	return !strings.HasPrefix(image, "docker-paas/")
+}
+
+func usableComposeImage(appID, image string) bool {
+	return ownedImageRef(appID, image) || pulledComposeImage(image)
+}
+
+func usableJobImage(appID, runtime, imageRef, published string, refs map[string]string) bool {
+	if runtime != "compose" {
+		return ownedImageRef(appID, imageRef)
+	}
+	if !usableComposeImage(appID, imageRef) {
+		return false
+	}
+	if published != "" && refs[published] != "" && refs[published] != imageRef {
+		return false
+	}
+	for _, ref := range refs {
+		if !usableComposeImage(appID, ref) {
+			return false
+		}
+	}
+	return true
+}
+
 func deploymentIDFromImage(appID, image, service string) string {
 	if service != "" {
 		prefix := "docker-paas/app-" + appID + "-" + service + ":"
@@ -335,12 +366,17 @@ func (r *Runner) Delete(ctx context.Context, p jobspec.Delete) Result {
 	if _, err := id.ContainerName(p.ApplicationID); err != nil {
 		return failedResult("アプリケーション ID が不正なため削除しませんでした", "")
 	}
+	owned := make([]string, 0, len(p.ImageRefs))
 	for _, ref := range p.ImageRefs {
-		if !ownedImageRef(p.ApplicationID, ref) {
+		if ownedImageRef(p.ApplicationID, ref) {
+			owned = append(owned, ref)
+			continue
+		}
+		if strings.HasPrefix(ref, "docker-paas/") {
 			return failedResult("消すイメージが不正なため削除しませんでした", "")
 		}
 	}
-	for _, ref := range p.ImageRefs {
+	for _, ref := range owned {
 		if err := r.Engine.RemoveImage(ctx, ref); err != nil {
 			return failedResult("ローカルイメージを削除できませんでした: "+err.Error(), "")
 		}
