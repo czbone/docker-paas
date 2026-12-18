@@ -11,6 +11,7 @@ import (
 
 	"docker-paas/internal/id"
 	"docker-paas/internal/jobspec"
+	"docker-paas/internal/validate"
 )
 
 type fakeEngine struct {
@@ -26,6 +27,7 @@ type fakeEngine struct {
 	id         string
 	logs       string
 	ran        ContainerSpec
+	runs       []ContainerSpec
 }
 
 func (f *fakeEngine) BuildImage(_ context.Context, contextDir, dockerfile, _ string) (string, error) {
@@ -60,6 +62,7 @@ func (f *fakeEngine) ImageExists(context.Context, string) (bool, error) {
 func (f *fakeEngine) RunContainer(_ context.Context, spec ContainerSpec) (string, error) {
 	f.calls = append(f.calls, "run")
 	f.ran = spec
+	f.runs = append(f.runs, spec)
 	if f.runErr != nil {
 		return "", f.runErr
 	}
@@ -67,6 +70,35 @@ func (f *fakeEngine) RunContainer(_ context.Context, spec ContainerSpec) (string
 		f.id = "container"
 	}
 	return f.id, nil
+}
+
+func (f *fakeEngine) PullImage(context.Context, string) error {
+	f.calls = append(f.calls, "pull")
+	return nil
+}
+
+func (f *fakeEngine) EnsureNetwork(context.Context, string, string) error {
+	f.calls = append(f.calls, "network")
+	return nil
+}
+
+func (f *fakeEngine) RemoveNetwork(context.Context, string) error {
+	f.calls = append(f.calls, "rmnet")
+	return nil
+}
+
+func (f *fakeEngine) EnsureVolume(context.Context, string, string) error {
+	f.calls = append(f.calls, "volume")
+	return nil
+}
+
+func (f *fakeEngine) RemoveVolume(context.Context, string, string) error {
+	f.calls = append(f.calls, "rmvol")
+	return nil
+}
+
+func (f *fakeEngine) RemoveAppContainers(ctx context.Context, applicationID string) error {
+	return f.RemoveContainer(ctx, "", applicationID)
 }
 
 func (f *fakeEngine) ContainerLogs(context.Context, string) (string, error) {
@@ -482,6 +514,80 @@ func sampleDeploy(t *testing.T) jobspec.Deploy {
 		ContainerPort:  8080,
 		ContainerName:  name,
 	}
+}
+
+func TestDeployComposeAppliesFileEnvThenOverrides(t *testing.T) {
+	engine := &fakeEngine{}
+	mem := 64
+	runner := &Runner{
+		Engine:  engine,
+		WorkDir: t.TempDir(),
+		Clone:   writeComposeApp,
+		Runtime: RuntimeConfig{
+			CPULimit:       "0.5",
+			MemoryLimitMiB: &mem,
+			Env:            []validate.EnvVar{{Name: "APP_ENV", Value: "prod"}, {Name: "FROM_FILE", Value: "override"}},
+			Volumes:        []validate.VolumeMount{{Name: "data", Path: "/data", Service: "web"}},
+		},
+	}
+	job := sampleDeploy(t)
+	job.Runtime = "compose"
+	job.ComposePath = "compose.yaml"
+	job.PublishedService = "web"
+	job.Network = "docker-paas"
+	result := runner.Deploy(context.Background(), job)
+	if result.Status != "succeeded" {
+		t.Fatalf("%+v", result)
+	}
+	if len(engine.runs) != 2 {
+		t.Fatalf("runs %d", len(engine.runs))
+	}
+	if engine.runs[0].Name == job.ContainerName {
+		t.Fatalf("published service started first: %+v", engine.runs)
+	}
+	published := engine.runs[1]
+	if published.Name != job.ContainerName || published.NanoCPUs != 500000000 || published.Memory != 64*1024*1024 {
+		t.Fatalf("published %+v", published)
+	}
+	if !containsEnv(published.Env, "FROM_FILE=override") || !containsEnv(published.Env, "APP_ENV=prod") {
+		t.Fatalf("env %v", published.Env)
+	}
+	if engine.runs[0].NanoCPUs != 0 || engine.runs[0].Memory != 0 {
+		t.Fatalf("sidecar limits %+v", engine.runs[0])
+	}
+	internal, err := id.ComposeNetworkName(job.ApplicationID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(engine.runs[0].Networks) != 1 || engine.runs[0].Networks[0] != internal {
+		t.Fatalf("sidecar networks %v", engine.runs[0].Networks)
+	}
+	if len(published.Networks) != 2 || published.Networks[0] != internal || published.Networks[1] != "docker-paas" {
+		t.Fatalf("published networks %v", published.Networks)
+	}
+	if result.ComposeRuntime["web"].Env[0] != "FROM_FILE=file" {
+		t.Fatalf("runtime %+v", result.ComposeRuntime)
+	}
+}
+
+func containsEnv(values []string, want string) bool {
+	for _, item := range values {
+		if item == want {
+			return true
+		}
+	}
+	return false
+}
+
+func writeComposeApp(_ context.Context, _, _, dest string) error {
+	if err := os.MkdirAll(dest, 0o755); err != nil {
+		return err
+	}
+	body := "services:\n  web:\n    build: .\n    depends_on:\n      - db\n    environment:\n      FROM_FILE: file\n  db:\n    image: postgres:16\n"
+	if err := os.WriteFile(filepath.Join(dest, "compose.yaml"), []byte(body), 0o644); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dest, "Dockerfile"), []byte("FROM scratch\n"), 0o644)
 }
 
 func writeDockerfile(_ context.Context, _, _, dest string) error {

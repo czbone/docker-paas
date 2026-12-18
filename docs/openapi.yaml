@@ -1017,6 +1017,25 @@ components:
         observed_status:
           type: string
           description: deploy、rollback、publish、configure の失敗でコンテナを削除済みのとき missing。省略または空は、アプリケーションの観測状態を変えない
+        image_refs:
+          type: object
+          additionalProperties:
+            type: string
+          description: 方式が compose のときのサービスごとのローカルタグ
+        compose_runtime:
+          type: object
+          additionalProperties:
+            type: object
+            properties:
+              env:
+                type: array
+                items:
+                  type: string
+              depends_on:
+                type: array
+                items:
+                  type: string
+          description: 方式が compose のときのサービスごとの環境変数と依存。Secret の値は含めない
     HostnameBody:
       type: object
       additionalProperties: false

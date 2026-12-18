@@ -688,6 +688,12 @@ func isolateApplications(t *testing.T, s *Store) {
 	if _, err := s.pool.Exec(context.Background(), `DELETE FROM applications`); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := s.pool.Exec(context.Background(), `DELETE FROM jobs`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.pool.Exec(context.Background(), `DELETE FROM application_volumes`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.pool.Exec(context.Background(), `DELETE FROM admin_hostnames`); err != nil {
 		t.Fatal(err)
 	}
@@ -697,6 +703,12 @@ func deleteEnvironment(t *testing.T, s *Store) {
 	t.Helper()
 	ctx := context.Background()
 	if _, err := s.pool.Exec(ctx, `DELETE FROM applications`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.pool.Exec(ctx, `DELETE FROM jobs`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.pool.Exec(ctx, `DELETE FROM application_volumes`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.pool.Exec(ctx, `DELETE FROM docker_environments`); err != nil {

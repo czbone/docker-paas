@@ -37,6 +37,7 @@ services:
       ACME_EMAIL: ${ACME_EMAIL:-}
       TRAEFIK_DYNAMIC_DIR: /etc/traefik/dynamic
       ADMIN_UI_URL: http://ui:8000
+      CONFIG_KEY: ${CONFIG_KEY}
       TZ: UTC
     user: "0:0"
     volumes:

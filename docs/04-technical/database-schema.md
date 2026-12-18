@@ -3,9 +3,9 @@
 - ステータス: 確定
 - 更新日: 2026-12-18
 
-スキーマの正本は [db/migrations/001_init.sql](../../db/migrations/001_init.sql)、[db/migrations/002_environment_scope.sql](../../db/migrations/002_environment_scope.sql)、[db/migrations/003_deployment_target.sql](../../db/migrations/003_deployment_target.sql)、[db/migrations/004_application_name.sql](../../db/migrations/004_application_name.sql)、[db/migrations/005_delete_job.sql](../../db/migrations/005_delete_job.sql)、[db/migrations/006_hostnames.sql](../../db/migrations/006_hostnames.sql) です。Control Plane は起動時に、未適用の SQL をファイル名順に適用します。
+スキーマの正本は [db/migrations/001_init.sql](../../db/migrations/001_init.sql)、[db/migrations/002_environment_scope.sql](../../db/migrations/002_environment_scope.sql)、[db/migrations/003_deployment_target.sql](../../db/migrations/003_deployment_target.sql)、[db/migrations/004_application_name.sql](../../db/migrations/004_application_name.sql)、[db/migrations/005_delete_job.sql](../../db/migrations/005_delete_job.sql)、[db/migrations/006_hostnames.sql](../../db/migrations/006_hostnames.sql)、[db/migrations/007_runtime_ops.sql](../../db/migrations/007_runtime_ops.sql)、[db/migrations/008_compose_runtime.sql](../../db/migrations/008_compose_runtime.sql) です。Control Plane は起動時に、未適用の SQL をファイル名順に適用します。
 
-方式、上限、Volume、環境変数、Secret、監査ログ、Job の種類 `configure` と `volume_delete` は、次のマイグレーションで足します。その SQL ファイルはまだ置きません。既存のアプリケーションは、方式 `dockerfile`、上限なし、Volume なし、環境変数なし、Secret なしとして扱います。
+既存のアプリケーションは、方式 `dockerfile`、上限なし、Volume なし、環境変数なし、Secret なしとして扱います。
 
 ## 表
 
@@ -17,7 +17,7 @@
 | `agents` | Environment に 1 件。Environment の削除で消える。`token_hash` は Bearer token の SHA-256。NULL は未設定。非 NULL は一意 |
 | `applications` | 定義、方式、上限、Desired State、Observed State、`health_status`、コンテナ ID、Image Ref、ログ末尾、所属 Environment。名前は一意。ホストポートは同じ Environment 内で一意で、1〜65535。方式は `dockerfile` または `compose` |
 | `deployment_targets` | Application と Environment の配置。`application_id` は一意。Environment の削除は `RESTRICT`。アプリケーションの削除で消える |
-| `deployments` | デプロイまたは Rollback の要求と結果。状態は `queued`、`running`、`succeeded`、`failed`。`action` は `deploy` または `rollback`。方式が `compose` のときは、サービスごとのローカルタグも持つ |
+| `deployments` | デプロイまたは Rollback の要求と結果。状態は `queued`、`running`、`succeeded`、`failed`。`action` は `deploy` または `rollback`。方式が `compose` のときは、サービスごとのローカルタグと、検証済みの環境変数および依存も持つ |
 | `application_hostnames` | アプリケーションに保存した SSL ホスト名。`hostname` は一意。アプリケーションの削除で消える |
 | `admin_hostnames` | 管理画面の設定に保存した SSL ホスト名。`hostname` は一意 |
 | `application_volumes` | named Volume。アプリケーションの削除では消さない。Environment の削除は `RESTRICT`。名前は同じアプリケーションの中で一意 |
@@ -99,7 +99,9 @@ DROP TABLE admin_hostnames;
 DROP TABLE application_hostnames;
 ```
 
-次のマイグレーションを戻すときは、`configure` または `volume_delete` の Job、方式が `compose` のアプリケーション、Volume、環境変数、Secret、監査ログが残っていれば、逆 SQL を使わず、PostgreSQL のボリュームをその適用前へ復元します。
+`007` は方式、上限、Volume、環境変数、Secret、監査ログ、Job の種類 `configure` と `volume_delete` です。`jobs.application_id` は、アプリケーション削除後の Volume 削除のために空を許します。`configure` または `volume_delete` の Job、方式が `compose` のアプリケーション、Volume、環境変数、Secret、監査ログが残っていれば、逆 SQL を使わず、PostgreSQL のボリュームを `007` 適用前へ復元します。
+
+`008` は、方式が `compose` の Deployment に、再作成で使うサービスごとの環境変数と依存を残します。既存行は空の組です。`compose_runtime` が空でない行があるときは、逆 SQL を使わず、PostgreSQL のボリュームを `008` 適用前へ復元します。
 
 ## このスキーマがまだ持たないもの
 

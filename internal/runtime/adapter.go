@@ -17,6 +17,7 @@ type Observation struct {
 	Health        string
 	Logs          string
 	ApplicationID string
+	Service       string
 }
 
 // ContainerSpec is a container the standalone adapter creates and starts.
@@ -27,6 +28,13 @@ type ContainerSpec struct {
 	ContainerPort int
 	Labels        map[string]string
 	Network       string
+	Networks      []string
+	Aliases       []string
+	Env           []string
+	Binds         []string
+	NanoCPUs      int64
+	Memory        int64
+	Publish       bool
 }
 
 // Reader is the common read surface. Hello and Heartbeat use it for any detected mode.

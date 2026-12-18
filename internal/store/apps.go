@@ -52,9 +52,11 @@ func (s *Store) CreateApplication(ctx context.Context, in AppInput) (Application
 	}
 	_, err = tx.Exec(ctx, `
 		INSERT INTO applications (
-			id, name, repo_url, branch, dockerfile_path, host_port, container_port, desired_state, environment_id
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, 'running', $8)
-	`, appID, normalized.Name, normalized.RepoURL, normalized.Branch, normalized.DockerfilePath, normalized.HostPort, normalized.ContainerPort, envID)
+			id, name, repo_url, branch, dockerfile_path, host_port, container_port, desired_state, environment_id,
+			runtime, compose_path, published_service, cpu_limit, memory_limit_mib
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, 'running', $8, $9, $10, $11, $12, $13)
+	`, appID, normalized.Name, normalized.RepoURL, normalized.Branch, normalized.DockerfilePath, normalized.HostPort, normalized.ContainerPort, envID,
+		normalized.Runtime, normalized.ComposePath, normalized.PublishedService, normalized.CPULimit, normalized.MemoryLimitMiB)
 	if err != nil {
 		return Application{}, Deployment{}, Job{}, err
 	}
@@ -64,22 +66,34 @@ func (s *Store) CreateApplication(ctx context.Context, in AppInput) (Application
 	`, newID(), appID, envID); err != nil {
 		return Application{}, Deployment{}, Job{}, err
 	}
+	if err := s.replaceAppConfig(ctx, tx, appID, envID, normalized.Runtime, validate.ConfigInput{
+		CPULimit:       normalized.CPULimit,
+		MemoryLimitMiB: normalized.MemoryLimitMiB,
+		Volumes:        normalized.Volumes,
+		Env:            normalized.Env,
+		Secrets:        normalized.Secrets,
+	}, false); err != nil {
+		return Application{}, Deployment{}, Job{}, err
+	}
 	if err := insertDeployment(ctx, tx, depID, appID, "deploy", normalized); err != nil {
 		return Application{}, Deployment{}, Job{}, err
 	}
 	network, resolver := s.placementNetwork(envName)
 	payload, err := json.Marshal(jobspec.Deploy{
-		ApplicationID:  appID,
-		DeploymentID:   depID,
-		RepoURL:        normalized.RepoURL,
-		Branch:         normalized.Branch,
-		DockerfilePath: normalized.DockerfilePath,
-		HostPort:       normalized.HostPort,
-		ContainerPort:  normalized.ContainerPort,
-		ContainerName:  name,
-		Network:        network,
-		Hostnames:      []string{},
-		CertResolver:   resolver,
+		ApplicationID:    appID,
+		DeploymentID:     depID,
+		RepoURL:          normalized.RepoURL,
+		Branch:           normalized.Branch,
+		DockerfilePath:   normalized.DockerfilePath,
+		HostPort:         normalized.HostPort,
+		ContainerPort:    normalized.ContainerPort,
+		ContainerName:    name,
+		Network:          network,
+		Hostnames:        []string{},
+		CertResolver:     resolver,
+		Runtime:          normalized.Runtime,
+		ComposePath:      normalized.ComposePath,
+		PublishedService: normalized.PublishedService,
 	})
 	if err != nil {
 		return Application{}, Deployment{}, Job{}, err
@@ -113,9 +127,11 @@ func (s *Store) Redeploy(ctx context.Context, appID string) (Application, Deploy
 	var in AppInput
 	var envID string
 	err = tx.QueryRow(ctx, `
-		SELECT name, repo_url, branch, dockerfile_path, host_port, container_port, environment_id
+		SELECT name, repo_url, branch, dockerfile_path, host_port, container_port, environment_id,
+		       runtime, compose_path, published_service
 		FROM applications WHERE id=$1 FOR UPDATE
-	`, appID).Scan(&in.Name, &in.RepoURL, &in.Branch, &in.DockerfilePath, &in.HostPort, &in.ContainerPort, &envID)
+	`, appID).Scan(&in.Name, &in.RepoURL, &in.Branch, &in.DockerfilePath, &in.HostPort, &in.ContainerPort, &envID,
+		&in.Runtime, &in.ComposePath, &in.PublishedService)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Application{}, Deployment{}, Job{}, ErrNotFound
 	}
@@ -149,17 +165,20 @@ func (s *Store) Redeploy(ctx context.Context, appID string) (Application, Deploy
 	}
 	network, resolver := s.placementNetwork(envName)
 	payload, err := json.Marshal(jobspec.Deploy{
-		ApplicationID:  appID,
-		DeploymentID:   depID,
-		RepoURL:        in.RepoURL,
-		Branch:         in.Branch,
-		DockerfilePath: in.DockerfilePath,
-		HostPort:       in.HostPort,
-		ContainerPort:  in.ContainerPort,
-		ContainerName:  name,
-		Network:        network,
-		Hostnames:      hostnames,
-		CertResolver:   resolver,
+		ApplicationID:    appID,
+		DeploymentID:     depID,
+		RepoURL:          in.RepoURL,
+		Branch:           in.Branch,
+		DockerfilePath:   in.DockerfilePath,
+		HostPort:         in.HostPort,
+		ContainerPort:    in.ContainerPort,
+		ContainerName:    name,
+		Network:          network,
+		Hostnames:        hostnames,
+		CertResolver:     resolver,
+		Runtime:          in.Runtime,
+		ComposePath:      in.ComposePath,
+		PublishedService: in.PublishedService,
 	})
 	if err != nil {
 		return Application{}, Deployment{}, Job{}, err
@@ -259,7 +278,7 @@ func (s *Store) DeleteApplication(ctx context.Context, appID string) (Job, error
 	if err := gateCapabilities(ctx, tx, envID); err != nil {
 		return Job{}, err
 	}
-	rows, err := tx.Query(ctx, `SELECT id, image_ref FROM deployments WHERE application_id=$1`, appID)
+	rows, err := tx.Query(ctx, `SELECT id, image_ref, image_refs FROM deployments WHERE application_id=$1`, appID)
 	if err != nil {
 		return Job{}, err
 	}
@@ -275,7 +294,8 @@ func (s *Store) DeleteApplication(ctx context.Context, appID string) (Job, error
 	add(currentImage)
 	for rows.Next() {
 		var depID, image string
-		if err := rows.Scan(&depID, &image); err != nil {
+		var rawRefs []byte
+		if err := rows.Scan(&depID, &image, &rawRefs); err != nil {
 			rows.Close()
 			return Job{}, err
 		}
@@ -286,6 +306,9 @@ func (s *Store) DeleteApplication(ctx context.Context, appID string) (Job, error
 		}
 		add(tag)
 		add(image)
+		for _, ref := range decodeImageRefs(rawRefs) {
+			add(ref)
+		}
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
@@ -325,9 +348,11 @@ func (s *Store) Rollback(ctx context.Context, appID string) (Application, Deploy
 	var in AppInput
 	var envID, currentImage string
 	err = tx.QueryRow(ctx, `
-		SELECT name, repo_url, branch, dockerfile_path, host_port, container_port, environment_id, image_ref
+		SELECT name, repo_url, branch, dockerfile_path, host_port, container_port, environment_id, image_ref,
+		       runtime, compose_path, published_service
 		FROM applications WHERE id=$1 FOR UPDATE
-	`, appID).Scan(&in.Name, &in.RepoURL, &in.Branch, &in.DockerfilePath, &in.HostPort, &in.ContainerPort, &envID, &currentImage)
+	`, appID).Scan(&in.Name, &in.RepoURL, &in.Branch, &in.DockerfilePath, &in.HostPort, &in.ContainerPort, &envID, &currentImage,
+		&in.Runtime, &in.ComposePath, &in.PublishedService)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Application{}, Deployment{}, Job{}, ErrNotFound
 	}
@@ -349,18 +374,21 @@ func (s *Store) Rollback(ctx context.Context, appID string) (Application, Deploy
 		return Application{}, Deployment{}, Job{}, err
 	}
 	var image string
+	var rawRefs, rawRuntime []byte
 	err = tx.QueryRow(ctx, `
-		SELECT image_ref FROM deployments
+		SELECT image_ref, image_refs, compose_runtime FROM deployments
 		WHERE application_id=$1 AND status='succeeded' AND image_ref <> '' AND image_ref <> $2
 		ORDER BY created_at DESC
 		LIMIT 1
-	`, appID, currentImage).Scan(&image)
+	`, appID, currentImage).Scan(&image, &rawRefs, &rawRuntime)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Application{}, Deployment{}, Job{}, ErrNothingToRollback
 	}
 	if err != nil {
 		return Application{}, Deployment{}, Job{}, err
 	}
+	imageRefs := decodeImageRefsMap(rawRefs)
+	composeRuntime := decodeComposeRuntime(rawRuntime)
 	if _, err := tx.Exec(ctx, `UPDATE applications SET desired_state='running', updated_at=now() WHERE id=$1`, appID); err != nil {
 		return Application{}, Deployment{}, Job{}, err
 	}
@@ -374,15 +402,19 @@ func (s *Store) Rollback(ctx context.Context, appID string) (Application, Deploy
 	}
 	network, resolver := s.placementNetwork(envName)
 	payload, err := json.Marshal(jobspec.Rollback{
-		ApplicationID: appID,
-		DeploymentID:  depID,
-		ImageRef:      image,
-		HostPort:      in.HostPort,
-		ContainerPort: in.ContainerPort,
-		ContainerName: name,
-		Network:       network,
-		Hostnames:     hostnames,
-		CertResolver:  resolver,
+		ApplicationID:    appID,
+		DeploymentID:     depID,
+		ImageRef:         image,
+		HostPort:         in.HostPort,
+		ContainerPort:    in.ContainerPort,
+		ContainerName:    name,
+		Network:          network,
+		Hostnames:        hostnames,
+		CertResolver:     resolver,
+		Runtime:          in.Runtime,
+		PublishedService: in.PublishedService,
+		ImageRefs:        imageRefs,
+		ComposeRuntime:   composeRuntime,
 	})
 	if err != nil {
 		return Application{}, Deployment{}, Job{}, err
@@ -447,7 +479,14 @@ func (s *Store) GetApplication(ctx context.Context, appID string) (ApplicationDe
 	if hostnames == nil {
 		hostnames = []string{}
 	}
-	return ApplicationDetail{Application: app, Deployments: deps, Jobs: jobs, RollbackImageRef: rollbackImage, Hostnames: hostnames}, nil
+	volumes, env, secretNames, err := s.loadAppConfig(ctx, appID)
+	if err != nil {
+		return ApplicationDetail{}, err
+	}
+	return ApplicationDetail{
+		Application: app, Deployments: deps, Jobs: jobs, RollbackImageRef: rollbackImage, Hostnames: hostnames,
+		Volumes: volumes, Env: env, SecretNames: secretNames,
+	}, nil
 }
 
 // GetDeployment returns one deployment.
@@ -542,8 +581,8 @@ func (s *Store) FinishJob(ctx context.Context, environmentID, jobID string, res 
 		return err
 	}
 	defer tx.Rollback(ctx)
-	var status, appID, jobType, ownerID string
-	var depID *string
+	var status, jobType, ownerID string
+	var appID, depID *string
 	var payload []byte
 	err = tx.QueryRow(ctx, `SELECT status, application_id, deployment_id, type, environment_id, payload FROM jobs WHERE id=$1 FOR UPDATE`, jobID).
 		Scan(&status, &appID, &depID, &jobType, &ownerID, &payload)
@@ -564,10 +603,12 @@ func (s *Store) FinishJob(ctx context.Context, environmentID, jobID string, res 
 	}
 	res.Error = tail(res.Error, 4000)
 	res.Logs = tail(res.Logs, 16000)
-	resultJSON, err := json.Marshal(map[string]string{
-		"container_id": res.ContainerID,
-		"image_ref":    res.ImageRef,
-		"logs":         res.Logs,
+	resultJSON, err := json.Marshal(map[string]any{
+		"container_id":    res.ContainerID,
+		"image_ref":       res.ImageRef,
+		"logs":            res.Logs,
+		"image_refs":      res.ImageRefs,
+		"compose_runtime": res.ComposeRuntime,
 	})
 	if err != nil {
 		return err
@@ -578,13 +619,31 @@ func (s *Store) FinishJob(ctx context.Context, environmentID, jobID string, res 
 		return err
 	}
 	if depID != nil {
+		refsJSON, marshalErr := json.Marshal(res.ImageRefs)
+		if marshalErr != nil {
+			return marshalErr
+		}
+		if res.ImageRefs == nil {
+			refsJSON = []byte(`{}`)
+		}
+		runtimeJSON, marshalErr := json.Marshal(res.ComposeRuntime)
+		if marshalErr != nil {
+			return marshalErr
+		}
+		if res.ComposeRuntime == nil {
+			runtimeJSON = []byte(`{}`)
+		}
 		if _, err := tx.Exec(ctx, `
 			UPDATE deployments
-			SET status=$2, error=$3, image_ref=$4, container_id=$5, finished_at=now()
+			SET status=$2, error=$3, image_ref=$4, container_id=$5, image_refs=$6::jsonb, compose_runtime=$7::jsonb, finished_at=now()
 			WHERE id=$1
-		`, *depID, res.Status, res.Error, res.ImageRef, res.ContainerID); err != nil {
+		`, *depID, res.Status, res.Error, res.ImageRef, res.ContainerID, string(refsJSON), string(runtimeJSON)); err != nil {
 			return err
 		}
+	}
+	app := ""
+	if appID != nil {
+		app = *appID
 	}
 	switch jobType {
 	case "deploy", "rollback":
@@ -594,7 +653,7 @@ func (s *Store) FinishJob(ctx context.Context, environmentID, jobID string, res 
 				SET container_id=$2, image_ref=$3, observed_status='running', desired_state='running',
 				    health_status='none', log_tail=$4, observed_at=now(), updated_at=now()
 				WHERE id=$1
-			`, appID, res.ContainerID, res.ImageRef, res.Logs)
+			`, app, res.ContainerID, res.ImageRef, res.Logs)
 		} else if res.ObservedStatus == "missing" {
 			_, err = tx.Exec(ctx, `
 				UPDATE applications
@@ -602,9 +661,9 @@ func (s *Store) FinishJob(ctx context.Context, environmentID, jobID string, res 
 				    log_tail=CASE WHEN $2 <> '' THEN $2 ELSE log_tail END,
 				    observed_at=now(), updated_at=now()
 				WHERE id=$1
-			`, appID, res.Logs)
+			`, app, res.Logs)
 		} else if res.Logs != "" {
-			_, err = tx.Exec(ctx, `UPDATE applications SET log_tail=$2, updated_at=now() WHERE id=$1`, appID, res.Logs)
+			_, err = tx.Exec(ctx, `UPDATE applications SET log_tail=$2, updated_at=now() WHERE id=$1`, app, res.Logs)
 		}
 	case "stop":
 		if res.Status == "succeeded" {
@@ -614,11 +673,11 @@ func (s *Store) FinishJob(ctx context.Context, environmentID, jobID string, res 
 				    log_tail=CASE WHEN $2 <> '' THEN $2 ELSE log_tail END,
 				    observed_at=now(), updated_at=now()
 				WHERE id=$1
-			`, appID, res.Logs)
+			`, app, res.Logs)
 		}
 	case "delete":
 		if res.Status == "succeeded" {
-			_, err = tx.Exec(ctx, `DELETE FROM applications WHERE id=$1`, appID)
+			_, err = tx.Exec(ctx, `DELETE FROM applications WHERE id=$1`, app)
 		}
 	case "publish":
 		if res.Status == "succeeded" {
@@ -628,9 +687,9 @@ func (s *Store) FinishJob(ctx context.Context, environmentID, jobID string, res 
 				    health_status='none', log_tail=CASE WHEN $3 <> '' THEN $3 ELSE log_tail END,
 				    observed_at=now(), updated_at=now()
 				WHERE id=$1
-			`, appID, res.ContainerID, res.Logs)
+			`, app, res.ContainerID, res.Logs)
 			if err == nil {
-				err = applyPublishedHostnames(ctx, tx, appID, payload)
+				err = applyPublishedHostnames(ctx, tx, app, payload)
 			}
 		} else if res.ObservedStatus == "missing" {
 			_, err = tx.Exec(ctx, `
@@ -639,9 +698,42 @@ func (s *Store) FinishJob(ctx context.Context, environmentID, jobID string, res 
 				    log_tail=CASE WHEN $2 <> '' THEN $2 ELSE log_tail END,
 				    observed_at=now(), updated_at=now()
 				WHERE id=$1
-			`, appID, res.Logs)
+			`, app, res.Logs)
 		} else if res.Logs != "" {
-			_, err = tx.Exec(ctx, `UPDATE applications SET log_tail=$2, updated_at=now() WHERE id=$1`, appID, res.Logs)
+			_, err = tx.Exec(ctx, `UPDATE applications SET log_tail=$2, updated_at=now() WHERE id=$1`, app, res.Logs)
+		}
+	case "configure":
+		if res.Status == "succeeded" {
+			err = s.applyPendingConfig(ctx, tx, app, jobID)
+			if err == nil {
+				_, err = tx.Exec(ctx, `
+					UPDATE applications
+					SET container_id=$2, observed_status='running', desired_state='running',
+					    health_status='none', log_tail=CASE WHEN $3 <> '' THEN $3 ELSE log_tail END,
+					    observed_at=now(), updated_at=now()
+					WHERE id=$1
+				`, app, res.ContainerID, res.Logs)
+			}
+		} else {
+			_, err = tx.Exec(ctx, `DELETE FROM application_config_pending WHERE application_id=$1`, app)
+			if err == nil && res.ObservedStatus == "missing" {
+				_, err = tx.Exec(ctx, `
+					UPDATE applications
+					SET observed_status='missing', container_id='', health_status='none',
+					    log_tail=CASE WHEN $2 <> '' THEN $2 ELSE log_tail END,
+					    observed_at=now(), updated_at=now()
+					WHERE id=$1
+				`, app, res.Logs)
+			} else if err == nil && res.Logs != "" {
+				_, err = tx.Exec(ctx, `UPDATE applications SET log_tail=$2, updated_at=now() WHERE id=$1`, app, res.Logs)
+			}
+		}
+	case "volume_delete":
+		if res.Status == "succeeded" {
+			var body jobspec.VolumeDelete
+			if err = json.Unmarshal(payload, &body); err == nil {
+				_, err = tx.Exec(ctx, `DELETE FROM application_volumes WHERE id=$1`, body.VolumeID)
+			}
 		}
 	}
 	if err != nil {
@@ -699,10 +791,16 @@ func (s *Store) reap(ctx context.Context, tx pgx.Tx) error {
 	`); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `
+	if _, err := tx.Exec(ctx, `
 		UPDATE jobs
 		SET status='failed', error='処理が時間内に完了しませんでした', finished_at=now()
 		WHERE status='running' AND started_at < now() - interval '30 minutes'
+	`); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `
+		DELETE FROM application_config_pending
+		WHERE job_id IN (SELECT id FROM jobs WHERE status='failed' AND error='処理が時間内に完了しませんでした')
 	`)
 	return err
 }
@@ -733,10 +831,14 @@ func insertDeployment(ctx context.Context, tx pgx.Tx, depID, appID, action strin
 }
 
 func insertJob(ctx context.Context, tx pgx.Tx, jobID, appID, environmentID string, depID *string, jobType string, payload []byte) error {
+	var app any
+	if appID != "" {
+		app = appID
+	}
 	_, err := tx.Exec(ctx, `
 		INSERT INTO jobs (id, application_id, deployment_id, type, status, payload, environment_id)
 		VALUES ($1, $2, $3, $4, 'queued', $5::jsonb, $6)
-	`, jobID, appID, depID, jobType, string(payload), environmentID)
+	`, jobID, app, depID, jobType, string(payload), environmentID)
 	return err
 }
 
@@ -772,6 +874,13 @@ func (s *Store) getApp(ctx context.Context, appID string) (Application, error) {
 		return Application{}, err
 	}
 	app.Hostnames = hostnames
+	volumes, env, secretNames, err := s.loadAppConfig(ctx, app.ID)
+	if err != nil {
+		return Application{}, err
+	}
+	app.Volumes = volumes
+	app.Env = env
+	app.SecretNames = secretNames
 	return app, nil
 }
 
@@ -834,7 +943,7 @@ func (s *Store) getJob(ctx context.Context, jobID string) (Job, error) {
 const applicationSelect = `
 	SELECT id, name, repo_url, branch, dockerfile_path, host_port, container_port,
 	       environment_id, desired_state, observed_status, health_status, container_id, image_ref, log_tail,
-	       observed_at, created_at, updated_at
+	       observed_at, created_at, updated_at, runtime, compose_path, published_service, cpu_limit, memory_limit_mib
 	FROM applications
 `
 
@@ -854,7 +963,7 @@ func scanApplication(row pgx.Row) (Application, error) {
 	err := row.Scan(
 		&app.ID, &app.Name, &app.RepoURL, &app.Branch, &app.DockerfilePath, &app.HostPort, &app.ContainerPort,
 		&app.EnvironmentID, &app.DesiredState, &app.ObservedStatus, &app.HealthStatus, &app.ContainerID, &app.ImageRef, &app.LogTail,
-		&app.ObservedAt, &app.CreatedAt, &app.UpdatedAt,
+		&app.ObservedAt, &app.CreatedAt, &app.UpdatedAt, &app.Runtime, &app.ComposePath, &app.PublishedService, &app.CPULimit, &app.MemoryLimitMiB,
 	)
 	if app.Hostnames == nil {
 		app.Hostnames = []string{}
@@ -873,13 +982,16 @@ func scanDeployment(row pgx.Row) (Deployment, error) {
 
 func scanJob(row pgx.Row) (Job, error) {
 	var job Job
-	var depID *string
+	var appID, depID *string
 	err := row.Scan(
-		&job.ID, &job.ApplicationID, &depID, &job.Type, &job.Status, &job.Payload, &job.Error,
+		&job.ID, &appID, &depID, &job.Type, &job.Status, &job.Payload, &job.Error,
 		&job.CreatedAt, &job.StartedAt, &job.FinishedAt,
 	)
 	if err != nil {
 		return Job{}, err
+	}
+	if appID != nil {
+		job.ApplicationID = *appID
 	}
 	if depID != nil {
 		job.DeploymentID = *depID

@@ -146,7 +146,7 @@ prepare_secrets() {
     admin_created=1
   fi
   local name file
-  for name in postgres_password agent_token admin_password; do
+  for name in postgres_password agent_token admin_password config_key; do
     file="${data_dir}/secrets/${name}"
     if [[ -L "$file" ]]; then
       echo "秘密情報ファイルがシンボリックリンクです: ${file}" >&2
@@ -168,6 +168,7 @@ POSTGRES_PASSWORD=$(tr -d '\n' < "${data_dir}/secrets/postgres_password")
 AGENT_TOKEN=$(tr -d '\n' < "${data_dir}/secrets/agent_token")
 ADMIN_EMAIL=${admin_email}
 ADMIN_INITIAL_PASSWORD=$(tr -d '\n' < "${data_dir}/secrets/admin_password")
+CONFIG_KEY=$(tr -d '\n' < "${data_dir}/secrets/config_key")
 ACME_EMAIL=${acme_email}
 EOF
   chmod 600 "${data_dir}/.env"

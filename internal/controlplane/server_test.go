@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"docker-paas/internal/store"
+	"docker-paas/internal/validate"
 )
 
 type stubBackend struct{}
@@ -90,6 +91,22 @@ func (stubBackend) ClaimJob(context.Context, string) (store.Job, error) {
 	return store.Job{}, store.ErrNoJob
 }
 func (stubBackend) FinishJob(context.Context, string, string, store.JobResult) error { return nil }
+func (stubBackend) UpdateConfig(context.Context, string, validate.ConfigInput) (store.ConfigChange, error) {
+	return store.ConfigChange{}, store.ErrNotFound
+}
+func (stubBackend) ListVolumes(context.Context) ([]store.Volume, error) { return []store.Volume{}, nil }
+func (stubBackend) DeleteVolume(context.Context, string) (store.Job, store.Volume, error) {
+	return store.Job{}, store.Volume{}, store.ErrNotFound
+}
+func (stubBackend) ListAuditLogs(context.Context) ([]store.AuditLog, error) {
+	return []store.AuditLog{}, nil
+}
+func (stubBackend) RecordAudit(context.Context, string, string, string, string, string) error {
+	return nil
+}
+func (stubBackend) RuntimeConfig(context.Context, string, string) (store.RuntimeConfig, error) {
+	return store.RuntimeConfig{}, store.ErrNotFound
+}
 
 func TestLoginForm(t *testing.T) {
 	srv := New(loginBackend{}, "agent-secret").Routes()

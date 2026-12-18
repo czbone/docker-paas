@@ -1,0 +1,41 @@
+---
+import Base from "../layouts/Base.astro";
+import { formatTime, loadJSON, type AuditLog, type User } from "../lib/cp";
+
+const me = await loadJSON<User>("/api/v1/me", Astro.request);
+if (me.status === 401 || !me.data) {
+  return Astro.redirect("/login");
+}
+const logs = await loadJSON<AuditLog[]>("/api/v1/audit-logs", Astro.request);
+const items = logs.data ?? [];
+---
+
+<Base title="監査ログ" email={me.data.email}>
+  <div class="page-head">
+    <div>
+      <h1>監査ログ</h1>
+      <p class="lede">管理者の変更操作を新しい順に表示します。</p>
+    </div>
+  </div>
+  <section class="panel">
+    {items.length === 0 ? (
+      <p class="meta">記録はまだありません。</p>
+    ) : (
+      <table>
+        <thead>
+          <tr><th>時刻</th><th>操作</th><th>対象</th><th>結果</th></tr>
+        </thead>
+        <tbody>
+          {items.map((item) => (
+            <tr>
+              <td>{formatTime(item.created_at)}</td>
+              <td>{item.action}</td>
+              <td>{item.target_name || item.target_id || "—"}</td>
+              <td>{item.result === "succeeded" ? "成功" : "失敗"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    )}
+  </section>
+</Base>

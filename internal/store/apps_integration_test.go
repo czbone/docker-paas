@@ -124,6 +124,7 @@ func openTestStore(t *testing.T) *Store {
 	if err := s.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
+	s.SetConfigKey("test-config-key")
 	return s
 }
 

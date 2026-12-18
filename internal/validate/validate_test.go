@@ -96,6 +96,27 @@ func TestNormalizeApp(t *testing.T) {
 	}
 }
 
+func TestNormalizeAppComposeAndLimits(t *testing.T) {
+	got, err := NormalizeApp(AppInput{
+		Name:             "compose-app",
+		RepoURL:          "https://github.com/a/b",
+		HostPort:         18080,
+		ContainerPort:    8080,
+		Runtime:          "compose",
+		PublishedService: "web",
+		CPULimit:         "0.5",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Runtime != "compose" || got.ComposePath != "compose.yaml" || got.DockerfilePath != "" || got.CPULimit != "0.5" {
+		t.Fatalf("%+v", got)
+	}
+	if _, err := NormalizeApp(AppInput{Name: "bad", RepoURL: "https://github.com/a/b", HostPort: 18080, ContainerPort: 80, CPULimit: "0.001"}); err == nil {
+		t.Fatal("cpu accepted")
+	}
+}
+
 func TestHostname(t *testing.T) {
 	got, err := NormalizeHostname(" App.Example.COM ")
 	if err != nil || got != "app.example.com" {

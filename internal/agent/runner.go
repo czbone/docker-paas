@@ -34,6 +34,8 @@ type Result struct {
 	ImageRef       string
 	Logs           string
 	ObservedStatus string
+	ImageRefs      map[string]string
+	ComposeRuntime map[string]jobspec.ComposeService
 }
 
 type builder interface {
@@ -43,6 +45,21 @@ type builder interface {
 	RemoveContainer(ctx context.Context, name, applicationID string) error
 	RunContainer(ctx context.Context, spec ContainerSpec) (string, error)
 	ContainerLogs(ctx context.Context, id string) (string, error)
+	PullImage(ctx context.Context, ref string) error
+	EnsureNetwork(ctx context.Context, name, applicationID string) error
+	RemoveNetwork(ctx context.Context, name string) error
+	EnsureVolume(ctx context.Context, name, applicationID string) error
+	RemoveVolume(ctx context.Context, name, applicationID string) error
+	RemoveAppContainers(ctx context.Context, applicationID string) error
+}
+
+// RuntimeConfig is the env, secrets, limits, and volumes for one job.
+type RuntimeConfig struct {
+	CPULimit       string                 `json:"cpu_limit"`
+	MemoryLimitMiB *int                   `json:"memory_limit_mib"`
+	Volumes        []validate.VolumeMount `json:"volumes"`
+	Env            []validate.EnvVar      `json:"env"`
+	Secrets        []validate.EnvVar      `json:"secrets"`
 }
 
 // Runner clones a repository and builds or stops its container.
@@ -50,6 +67,7 @@ type Runner struct {
 	Engine  builder
 	WorkDir string
 	Clone   func(ctx context.Context, repo, branch, dest string) error
+	Runtime RuntimeConfig
 }
 
 // Deploy builds an image before replacing the previous container.
@@ -58,17 +76,16 @@ func (r *Runner) Deploy(ctx context.Context, p jobspec.Deploy) Result {
 	if err != nil || p.ContainerName != name {
 		return failedResult("コンテナ名が不正なため実行しませんでした", "")
 	}
-	image, err := id.ImageRef(p.ApplicationID, p.DeploymentID)
-	if err != nil {
-		return failedResult("デプロイ ID が不正なため実行しませんでした", "")
-	}
 	in, err := validate.NormalizeApp(validate.AppInput{
-		Name:           "deploy",
-		RepoURL:        p.RepoURL,
-		Branch:         p.Branch,
-		DockerfilePath: p.DockerfilePath,
-		HostPort:       p.HostPort,
-		ContainerPort:  p.ContainerPort,
+		Name:             "deploy",
+		RepoURL:          p.RepoURL,
+		Branch:           p.Branch,
+		DockerfilePath:   p.DockerfilePath,
+		HostPort:         p.HostPort,
+		ContainerPort:    p.ContainerPort,
+		Runtime:          p.Runtime,
+		ComposePath:      p.ComposePath,
+		PublishedService: p.PublishedService,
 	})
 	if err != nil {
 		return failedResult(err.Error(), "")
@@ -92,6 +109,13 @@ func (r *Runner) Deploy(ctx context.Context, p jobspec.Deploy) Result {
 	if tooBig {
 		return failedResult("取得したファイルが大きすぎるためビルドしませんでした", "")
 	}
+	if in.Runtime == "compose" {
+		return r.deployCompose(ctx, p, dest, in)
+	}
+	image, err := id.ImageRef(p.ApplicationID, p.DeploymentID)
+	if err != nil {
+		return failedResult("デプロイ ID が不正なため実行しませんでした", "")
+	}
 	dockerfilePath, err := dockerfileFile(dest, in.DockerfilePath)
 	if err != nil {
 		return failedResult(err.Error(), "")
@@ -102,17 +126,21 @@ func (r *Runner) Deploy(ctx context.Context, p jobspec.Deploy) Result {
 	if err != nil {
 		return failedResult("イメージのビルドに失敗しました: "+firstLine(err.Error()), buildLog+"\n"+err.Error())
 	}
-	if err := r.Engine.RemoveContainer(ctx, name, p.ApplicationID); err != nil {
+	if err := r.prepareVolumes(ctx, p.ApplicationID, ""); err != nil {
+		return failedResult(err.Error(), buildLog)
+	}
+	if err := r.Engine.RemoveAppContainers(ctx, p.ApplicationID); err != nil {
 		return failedResult("以前のコンテナを削除できませんでした: "+err.Error(), buildLog)
 	}
-	containerID, err := r.Engine.RunContainer(ctx, ContainerSpec{
+	containerID, err := r.Engine.RunContainer(ctx, r.withRuntime(ContainerSpec{
 		Name:          name,
 		Image:         image,
 		HostPort:      in.HostPort,
 		ContainerPort: in.ContainerPort,
 		Network:       p.Network,
+		Publish:       true,
 		Labels:        containerLabels(p.ApplicationID, p.DeploymentID, p.ContainerPort, p.Network, p.CertResolver, p.Hostnames),
-	})
+	}, true, ""))
 	if err != nil {
 		result := failedResult("コンテナの起動に失敗しました: "+err.Error(), buildLog)
 		result.ObservedStatus = "missing"
@@ -133,8 +161,16 @@ func (r *Runner) Deploy(ctx context.Context, p jobspec.Deploy) Result {
 // Rollback replaces the container with an image already stored on this engine.
 func (r *Runner) Rollback(ctx context.Context, p jobspec.Rollback) Result {
 	name, err := id.ContainerName(p.ApplicationID)
-	if err != nil || p.ContainerName != name || !localImageRef(p.ApplicationID, p.ImageRef) {
+	if err != nil || p.ContainerName != name || !ownedImageRef(p.ApplicationID, p.ImageRef) {
 		return failedResult("戻すイメージが不正なため実行しませんでした", "")
+	}
+	if p.Runtime == "compose" {
+		return r.restartCompose(ctx, composeStart{
+			ApplicationID: p.ApplicationID, DeploymentID: p.DeploymentID, ImageRef: p.ImageRef, ImageRefs: p.ImageRefs,
+			HostPort: p.HostPort, ContainerPort: p.ContainerPort, Network: p.Network, Hostnames: p.Hostnames,
+			CertResolver: p.CertResolver, PublishedService: p.PublishedService, CheckImages: true,
+			ComposeRuntime: p.ComposeRuntime,
+		})
 	}
 	found, err := r.Engine.ImageExists(ctx, p.ImageRef)
 	if err != nil {
@@ -143,17 +179,21 @@ func (r *Runner) Rollback(ctx context.Context, p jobspec.Rollback) Result {
 	if !found {
 		return failedResult("戻すイメージがこの Engine に無いため実行しませんでした", "")
 	}
-	if err := r.Engine.RemoveContainer(ctx, name, p.ApplicationID); err != nil {
+	if err := r.prepareVolumes(ctx, p.ApplicationID, ""); err != nil {
+		return failedResult(err.Error(), "")
+	}
+	if err := r.Engine.RemoveAppContainers(ctx, p.ApplicationID); err != nil {
 		return failedResult("以前のコンテナを削除できませんでした: "+err.Error(), "")
 	}
-	containerID, err := r.Engine.RunContainer(ctx, ContainerSpec{
+	containerID, err := r.Engine.RunContainer(ctx, r.withRuntime(ContainerSpec{
 		Name:          name,
 		Image:         p.ImageRef,
 		HostPort:      p.HostPort,
 		ContainerPort: p.ContainerPort,
 		Network:       p.Network,
+		Publish:       true,
 		Labels:        containerLabels(p.ApplicationID, p.DeploymentID, p.ContainerPort, p.Network, p.CertResolver, p.Hostnames),
-	})
+	}, true, ""))
 	if err != nil {
 		result := failedResult("コンテナの起動に失敗しました: "+err.Error(), "")
 		result.ObservedStatus = "missing"
@@ -174,7 +214,7 @@ func (r *Runner) Rollback(ctx context.Context, p jobspec.Rollback) Result {
 // Publish recreates a running local container with the next hostname labels.
 func (r *Runner) Publish(ctx context.Context, p jobspec.Publish) Result {
 	name, err := id.ContainerName(p.ApplicationID)
-	if err != nil || p.ContainerName != name || !localImageRef(p.ApplicationID, p.ImageRef) {
+	if err != nil || p.ContainerName != name || !ownedImageRef(p.ApplicationID, p.ImageRef) {
 		return failedResult("付け替えるイメージが不正なため実行しませんでした", "")
 	}
 	found, err := r.Engine.ImageExists(ctx, p.ImageRef)
@@ -184,18 +224,38 @@ func (r *Runner) Publish(ctx context.Context, p jobspec.Publish) Result {
 	if !found {
 		return failedResult("付け替えるイメージがこの Engine に無いため実行しませんでした", "")
 	}
+	if err := r.prepareVolumes(ctx, p.ApplicationID, p.PublishedService); err != nil {
+		return failedResult(err.Error(), "")
+	}
 	if err := r.Engine.RemoveContainer(ctx, name, p.ApplicationID); err != nil {
 		return failedResult("以前のコンテナを削除できませんでした: "+err.Error(), "")
 	}
-	deploymentID := strings.TrimPrefix(p.ImageRef, "docker-paas/app-"+p.ApplicationID+":")
-	containerID, err := r.Engine.RunContainer(ctx, ContainerSpec{
+	deploymentID := deploymentIDFromImage(p.ApplicationID, p.ImageRef, p.PublishedService)
+	spec := ContainerSpec{
 		Name:          name,
 		Image:         p.ImageRef,
 		HostPort:      p.HostPort,
 		ContainerPort: p.ContainerPort,
 		Network:       p.Network,
+		Publish:       true,
 		Labels:        containerLabels(p.ApplicationID, deploymentID, p.ContainerPort, p.Network, p.CertResolver, p.Hostnames),
-	})
+	}
+	if p.Runtime == "compose" {
+		netName, err := id.ComposeNetworkName(p.ApplicationID)
+		if err != nil {
+			return failedResult("内部ネットワーク名が不正です", "")
+		}
+		if err := r.Engine.EnsureNetwork(ctx, netName, p.ApplicationID); err != nil {
+			return failedResult("内部ネットワークを用意できませんでした: "+err.Error(), "")
+		}
+		spec.Networks = composeNetworks(netName, p.Network, true)
+		spec.Network = ""
+		spec.Aliases = []string{p.PublishedService}
+		spec.Labels["docker-paas.service"] = p.PublishedService
+		spec.Env = append([]string{}, p.ComposeRuntime[p.PublishedService].Env...)
+	}
+	spec = r.withRuntime(spec, true, p.PublishedService)
+	containerID, err := r.Engine.RunContainer(ctx, spec)
 	if err != nil {
 		result := failedResult("コンテナの起動に失敗しました: "+err.Error(), "")
 		result.ObservedStatus = "missing"
@@ -247,13 +307,36 @@ func localImageRef(appID, image string) bool {
 	return id.Valid(strings.TrimPrefix(image, prefix))
 }
 
+func ownedImageRef(appID, image string) bool {
+	if localImageRef(appID, image) {
+		return true
+	}
+	prefix := "docker-paas/app-" + appID + "-"
+	if !strings.HasPrefix(image, prefix) {
+		return false
+	}
+	rest := strings.TrimPrefix(image, prefix)
+	service, dep, ok := strings.Cut(rest, ":")
+	return ok && service != "" && id.Valid(dep)
+}
+
+func deploymentIDFromImage(appID, image, service string) string {
+	if service != "" {
+		prefix := "docker-paas/app-" + appID + "-" + service + ":"
+		if strings.HasPrefix(image, prefix) {
+			return strings.TrimPrefix(image, prefix)
+		}
+	}
+	return strings.TrimPrefix(image, "docker-paas/app-"+appID+":")
+}
+
 // Delete removes the application's local image tags. A missing tag is success.
 func (r *Runner) Delete(ctx context.Context, p jobspec.Delete) Result {
 	if _, err := id.ContainerName(p.ApplicationID); err != nil {
 		return failedResult("アプリケーション ID が不正なため削除しませんでした", "")
 	}
 	for _, ref := range p.ImageRefs {
-		if !localImageRef(p.ApplicationID, ref) {
+		if !ownedImageRef(p.ApplicationID, ref) {
 			return failedResult("消すイメージが不正なため削除しませんでした", "")
 		}
 	}
@@ -271,8 +354,11 @@ func (r *Runner) Stop(ctx context.Context, p jobspec.Stop) Result {
 	if err != nil || p.ContainerName != name {
 		return failedResult("コンテナ名が不正なため停止しませんでした", "")
 	}
-	if err := r.Engine.RemoveContainer(ctx, name, p.ApplicationID); err != nil {
+	if err := r.Engine.RemoveAppContainers(ctx, p.ApplicationID); err != nil {
 		return failedResult("コンテナの停止に失敗しました: "+err.Error(), "")
+	}
+	if netName, err := id.ComposeNetworkName(p.ApplicationID); err == nil {
+		_ = r.Engine.RemoveNetwork(ctx, netName)
 	}
 	return Result{Status: "succeeded"}
 }

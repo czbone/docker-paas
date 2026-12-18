@@ -18,11 +18,17 @@ import (
 type Store struct {
 	pool         *pgxpool.Pool
 	certResolver string
+	configKey    string
 }
 
 // SetCertResolver records the Traefik certificate resolver used on local containers.
 func (s *Store) SetCertResolver(name string) {
 	s.certResolver = name
+}
+
+// SetConfigKey records the key used to encrypt application secrets.
+func (s *Store) SetConfigKey(key string) {
+	s.configKey = key
 }
 
 // Open connects to PostgreSQL, retrying while the database starts.

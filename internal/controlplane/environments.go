@@ -21,9 +21,11 @@ func (s *Server) createEnvironment(w http.ResponseWriter, r *http.Request) {
 	}
 	env, token, err := s.backend.CreateEnvironment(r.Context(), body.Name)
 	if err != nil {
+		s.audit(r, "environment.create", "environment", "", body.Name, "failed")
 		s.writeErr(w, r, err, "/environments/new")
 		return
 	}
+	s.audit(r, "environment.create", "environment", env.ID, env.Name, "succeeded")
 	env.Capabilities = runtime.CapabilityFor(env.Fresh, env.Status, env.RuntimeMode, env.DetectedMode)
 	writeJSON(w, http.StatusCreated, struct {
 		Environment store.Environment `json:"environment"`
@@ -42,10 +44,13 @@ func (s *Server) getEnvironment(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) deleteEnvironment(w http.ResponseWriter, r *http.Request) {
-	if err := s.backend.DeleteEnvironment(r.Context(), r.PathValue("id")); err != nil {
+	id := r.PathValue("id")
+	if err := s.backend.DeleteEnvironment(r.Context(), id); err != nil {
+		s.audit(r, "environment.delete", "environment", id, "", "failed")
 		s.writeErr(w, r, err, "/environments")
 		return
 	}
+	s.audit(r, "environment.delete", "environment", id, "", "succeeded")
 	if isForm(r) {
 		http.Redirect(w, r, "/environments", http.StatusSeeOther)
 		return

@@ -52,6 +52,7 @@ type heartbeatContainer struct {
 	Health        string `json:"health"`
 	Logs          string `json:"logs"`
 	ApplicationID string `json:"application_id"`
+	Service       string `json:"service,omitempty"`
 }
 
 func (c *controlClient) Hello(ctx context.Context, info EngineInfo) error {
@@ -93,15 +94,38 @@ func (c *controlClient) Claim(ctx context.Context) (*remoteJob, error) {
 	return &job, nil
 }
 
+func (c *controlClient) RuntimeConfig(ctx context.Context, jobID string) (RuntimeConfig, error) {
+	resp, err := c.do(ctx, http.MethodGet, "/api/v1/agent/jobs/"+url.PathEscape(jobID)+"/runtime-config", nil)
+	if err != nil {
+		return RuntimeConfig{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return RuntimeConfig{}, responseError(resp)
+	}
+	var cfg RuntimeConfig
+	if err := json.NewDecoder(resp.Body).Decode(&cfg); err != nil {
+		return RuntimeConfig{}, err
+	}
+	return cfg, nil
+}
+
 func (c *controlClient) Result(ctx context.Context, jobID string, result Result) error {
-	return c.post(ctx, "/api/v1/agent/jobs/"+url.PathEscape(jobID)+"/result", map[string]string{
+	body := map[string]any{
 		"status":          result.Status,
 		"error":           result.Error,
 		"container_id":    result.ContainerID,
 		"image_ref":       result.ImageRef,
 		"logs":            result.Logs,
 		"observed_status": result.ObservedStatus,
-	}, http.StatusNoContent)
+	}
+	if len(result.ImageRefs) > 0 {
+		body["image_refs"] = result.ImageRefs
+	}
+	if len(result.ComposeRuntime) > 0 {
+		body["compose_runtime"] = result.ComposeRuntime
+	}
+	return c.post(ctx, "/api/v1/agent/jobs/"+url.PathEscape(jobID)+"/result", body, http.StatusNoContent)
 }
 
 func (c *controlClient) post(ctx context.Context, path string, payload any, want int) error {
@@ -244,6 +268,7 @@ func (a *Agent) heartbeat(ctx context.Context) {
 				Health:        item.Health,
 				Logs:          tailText(item.Logs, 8000),
 				ApplicationID: item.ApplicationID,
+				Service:       item.Service,
 			})
 		}
 		containers = &items
@@ -269,7 +294,7 @@ func (a *Agent) execute(ctx context.Context, job *remoteJob) {
 	defer cancel()
 	result := Result{Status: "failed", Error: "未対応のジョブです"}
 	switch job.Type {
-	case "deploy", "rollback", "stop", "delete", "publish":
+	case "deploy", "rollback", "stop", "delete", "publish", "configure", "volume_delete":
 		if refused, blocked := a.refuseChange(jobCtx); blocked {
 			result = refused
 			break
@@ -279,14 +304,20 @@ func (a *Agent) execute(ctx context.Context, job *remoteJob) {
 			var payload jobspec.Deploy
 			if err := json.Unmarshal(job.Payload, &payload); err != nil {
 				result = failedResult("ジョブの内容を読めませんでした", "")
+			} else if cfg, err := a.client.RuntimeConfig(jobCtx, job.ID); err != nil {
+				result = failedResult("実行用の設定を取得できませんでした", "")
 			} else {
+				a.runner.Runtime = cfg
 				result = a.runner.Deploy(jobCtx, payload)
 			}
 		case "rollback":
 			var payload jobspec.Rollback
 			if err := json.Unmarshal(job.Payload, &payload); err != nil {
 				result = failedResult("ジョブの内容を読めませんでした", "")
+			} else if cfg, err := a.client.RuntimeConfig(jobCtx, job.ID); err != nil {
+				result = failedResult("実行用の設定を取得できませんでした", "")
 			} else {
+				a.runner.Runtime = cfg
 				result = a.runner.Rollback(jobCtx, payload)
 			}
 		case "delete":
@@ -300,8 +331,28 @@ func (a *Agent) execute(ctx context.Context, job *remoteJob) {
 			var payload jobspec.Publish
 			if err := json.Unmarshal(job.Payload, &payload); err != nil {
 				result = failedResult("ジョブの内容を読めませんでした", "")
+			} else if cfg, err := a.client.RuntimeConfig(jobCtx, job.ID); err != nil {
+				result = failedResult("実行用の設定を取得できませんでした", "")
 			} else {
+				a.runner.Runtime = cfg
 				result = a.runner.Publish(jobCtx, payload)
+			}
+		case "configure":
+			var payload jobspec.Configure
+			if err := json.Unmarshal(job.Payload, &payload); err != nil {
+				result = failedResult("ジョブの内容を読めませんでした", "")
+			} else if cfg, err := a.client.RuntimeConfig(jobCtx, job.ID); err != nil {
+				result = failedResult("実行用の設定を取得できませんでした", "")
+			} else {
+				a.runner.Runtime = cfg
+				result = a.runner.Configure(jobCtx, payload)
+			}
+		case "volume_delete":
+			var payload jobspec.VolumeDelete
+			if err := json.Unmarshal(job.Payload, &payload); err != nil {
+				result = failedResult("ジョブの内容を読めませんでした", "")
+			} else {
+				result = a.runner.DeleteVolume(jobCtx, payload)
 			}
 		default:
 			var payload jobspec.Stop

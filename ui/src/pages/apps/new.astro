@@ -20,6 +20,13 @@ const dockerfilePath = field("dockerfile_path", "Dockerfile");
 const hostPort = field("host_port");
 const containerPort = field("container_port");
 const environmentID = field("environment_id", choices.find((env) => canDeploy(env))?.id ?? "");
+const runtime = field("runtime", "dockerfile");
+const composePath = field("compose_path", "compose.yaml");
+const publishedService = field("published_service");
+const cpuLimit = field("cpu_limit");
+const memoryLimit = field("memory_limit_mib");
+const volumes = field("volumes");
+const envText = field("env");
 ---
 
 <Base title="アプリケーションを作成" email={me.data.email}>
@@ -49,8 +56,43 @@ const environmentID = field("environment_id", choices.find((env) => canDeploy(en
         <input name="branch" placeholder="空なら既定ブランチ" value={branch} />
       </label>
       <label>
+        方式
+        <select name="runtime">
+          <option value="dockerfile" selected={runtime !== "compose"}>Dockerfile</option>
+          <option value="compose" selected={runtime === "compose"}>Compose</option>
+        </select>
+      </label>
+      <label>
         Dockerfile
         <input name="dockerfile_path" placeholder="Dockerfile" value={dockerfilePath} />
+      </label>
+      <label>
+        Compose ファイル
+        <input name="compose_path" placeholder="compose.yaml" value={composePath} />
+      </label>
+      <label>
+        公開するサービス
+        <input name="published_service" placeholder="web" value={publishedService} />
+      </label>
+      <label>
+        CPU 上限
+        <input name="cpu_limit" placeholder="空なら上限なし" value={cpuLimit} />
+      </label>
+      <label>
+        メモリ上限 (MiB)
+        <input name="memory_limit_mib" type="number" min="6" placeholder="空なら上限なし" value={memoryLimit} />
+      </label>
+      <label class="wide">
+        Volume
+        <textarea name="volumes" placeholder="data:/var/lib/data">{volumes}</textarea>
+      </label>
+      <label class="wide">
+        環境変数
+        <textarea name="env" placeholder="NAME=value">{envText}</textarea>
+      </label>
+      <label class="wide">
+        Secret
+        <textarea name="secrets" placeholder="NAME=value"></textarea>
       </label>
       <label class="wide">
         配置先

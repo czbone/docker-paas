@@ -186,6 +186,108 @@ func TestInfoReturnsWhenContextEnds(t *testing.T) {
 	}
 }
 
+func TestSplitPullRefDefaultsLatest(t *testing.T) {
+	name, tag := splitPullRef("nginx")
+	if name != "nginx" || tag != "latest" {
+		t.Fatalf("%s %s", name, tag)
+	}
+	name, tag = splitPullRef("nginx:1")
+	if name != "nginx" || tag != "1" {
+		t.Fatalf("%s %s", name, tag)
+	}
+	name, tag = splitPullRef("localhost:5000/app")
+	if name != "localhost:5000/app" || tag != "latest" {
+		t.Fatalf("%s %s", name, tag)
+	}
+	name, tag = splitPullRef("nginx@sha256:abc")
+	if name != "nginx@sha256:abc" || tag != "" {
+		t.Fatalf("%s %s", name, tag)
+	}
+}
+
+func TestPullImageRequestsLatestWhenTagMissing(t *testing.T) {
+	var query string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/version" {
+			_ = json.NewEncoder(w).Encode(map[string]string{"ApiVersion": "1.44"})
+			return
+		}
+		query = r.URL.RawQuery
+		_, _ = w.Write([]byte(`{"status":"Status: Image is up to date for nginx:latest"}` + "\n"))
+	}))
+	defer srv.Close()
+	if err := testDocker(srv).PullImage(context.Background(), "nginx"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(query, "fromImage=nginx") || !strings.Contains(query, "tag=latest") {
+		t.Fatalf("query %s", query)
+	}
+}
+
+func TestPullImageReadsFullStream(t *testing.T) {
+	var body strings.Builder
+	for i := 0; i < 400; i++ {
+		body.WriteString(`{"status":"Downloading","progressDetail":{"current":1},"id":"layer"}` + "\n")
+		body.WriteString(strings.Repeat(" ", 32<<10))
+	}
+	body.WriteString(`{"status":"Status: Downloaded newer image for nginx:latest"}` + "\n")
+	if body.Len() <= 8<<20 {
+		t.Fatalf("stream is only %d bytes", body.Len())
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/version" {
+			_ = json.NewEncoder(w).Encode(map[string]string{"ApiVersion": "1.44"})
+			return
+		}
+		if r.Method != http.MethodPost || !strings.Contains(r.URL.Path, "/images/create") {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(body.String()))
+	}))
+	defer srv.Close()
+	if err := testDocker(srv).PullImage(context.Background(), "nginx:latest"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPullImageFailsOnStreamError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/version" {
+			_ = json.NewEncoder(w).Encode(map[string]string{"ApiVersion": "1.44"})
+			return
+		}
+		_, _ = w.Write([]byte(`{"status":"Pulling from library/missing"}` + "\n" + `{"errorDetail":{"message":"manifest unknown"},"error":"manifest unknown"}` + "\n"))
+	}))
+	defer srv.Close()
+	err := testDocker(srv).PullImage(context.Background(), "missing:latest")
+	if err == nil || !strings.Contains(err.Error(), "manifest unknown") {
+		t.Fatalf("error %v", err)
+	}
+}
+
+func TestPullImageTimesOut(t *testing.T) {
+	previous := pullTimeout
+	pullTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { pullTimeout = previous })
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/version" {
+			_ = json.NewEncoder(w).Encode(map[string]string{"ApiVersion": "1.44"})
+			return
+		}
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+	start := time.Now()
+	err := testDocker(srv).PullImage(context.Background(), "mysql:latest")
+	if err == nil {
+		t.Fatal("expected timeout")
+	}
+	if time.Since(start) > 2*time.Second {
+		t.Fatalf("call took %s", time.Since(start))
+	}
+}
+
 func TestBuildImageRejectsOversizedContext(t *testing.T) {
 	previous := maxBuildContext
 	maxBuildContext = 32

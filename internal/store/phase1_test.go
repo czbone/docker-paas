@@ -34,7 +34,7 @@ func TestMigrationsStayInitial(t *testing.T) {
 		}
 		names = append(names, entry.Name())
 	}
-	if len(names) != 6 || names[0] != "001_init.sql" || names[1] != "002_environment_scope.sql" || names[2] != "003_deployment_target.sql" || names[3] != "004_application_name.sql" || names[4] != "005_delete_job.sql" || names[5] != "006_hostnames.sql" {
+	if len(names) != 8 || names[0] != "001_init.sql" || names[1] != "002_environment_scope.sql" || names[2] != "003_deployment_target.sql" || names[3] != "004_application_name.sql" || names[4] != "005_delete_job.sql" || names[5] != "006_hostnames.sql" || names[6] != "007_runtime_ops.sql" || names[7] != "008_compose_runtime.sql" {
 		t.Fatalf("migrations %v", names)
 	}
 }

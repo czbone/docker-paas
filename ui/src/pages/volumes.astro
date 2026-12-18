@@ -1,0 +1,54 @@
+---
+import Base from "../layouts/Base.astro";
+import { errorMessage, loadJSON, type Application, type User, type Volume } from "../lib/cp";
+
+const me = await loadJSON<User>("/api/v1/me", Astro.request);
+if (me.status === 401 || !me.data) {
+  return Astro.redirect("/login");
+}
+const volumes = await loadJSON<Volume[]>("/api/v1/volumes", Astro.request);
+const apps = await loadJSON<Application[]>("/api/v1/applications", Astro.request);
+const items = volumes.data ?? [];
+const byID = new Map((apps.data ?? []).map((app) => [app.id, app]));
+const message = errorMessage(Astro.url.searchParams.get("error"));
+const canDelete = (item: Volume) => {
+  if (!item.application_id) return true;
+  const app = byID.get(item.application_id);
+  return app?.desired_state === "stopped" && app.observed_status !== "running";
+};
+---
+
+<Base title="Volume" email={me.data.email}>
+  <div class="page-head">
+    <div>
+      <h1>Volume</h1>
+      <p class="lede">アプリケーションを削除したあとも残る named Volume です。削除は明示したときだけ行います。</p>
+    </div>
+  </div>
+  {message && <p class="callout bad">{message}</p>}
+  <section class="panel">
+    {items.length === 0 ? (
+      <p class="meta">Volume はまだありません。</p>
+    ) : (
+      <table>
+        <thead>
+          <tr><th>名前</th><th>パス</th><th>アプリケーション</th><th></th></tr>
+        </thead>
+        <tbody>
+          {items.map((item) => (
+            <tr>
+              <td>{item.name}</td>
+              <td>{item.path}{item.service ? ` / ${item.service}` : ""}</td>
+              <td>{item.application_id ? <a href={`/apps/${item.application_id}`}>{item.application_id}</a> : "削除済み"}</td>
+              <td>
+                <form method="post" action={`/api/v1/volumes/${item.id}/delete`}>
+                  <button class="danger" type="submit" disabled={!canDelete(item)}>削除</button>
+                </form>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    )}
+  </section>
+</Base>

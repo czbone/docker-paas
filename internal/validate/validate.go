@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/url"
 	"path"
+	"strconv"
 	"strings"
 	"unicode"
 )
@@ -20,15 +21,51 @@ func coded(code, message string) error {
 	return &Error{Code: code, Message: message}
 }
 
+// VolumeMount is one named volume attached to an application.
+type VolumeMount struct {
+	Name    string `json:"name"`
+	Path    string `json:"path"`
+	Service string `json:"service,omitempty"`
+}
+
+// EnvVar is one plaintext environment variable.
+type EnvVar struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+// SecretInput is one secret. An empty Value on update keeps the stored value.
+type SecretInput struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
 // AppInput is a normalized application definition.
 type AppInput struct {
-	Name           string
-	RepoURL        string
-	Branch         string
-	DockerfilePath string
-	HostPort       int
-	ContainerPort  int
-	EnvironmentID  string
+	Name             string
+	RepoURL          string
+	Branch           string
+	DockerfilePath   string
+	HostPort         int
+	ContainerPort    int
+	EnvironmentID    string
+	Runtime          string
+	ComposePath      string
+	PublishedService string
+	CPULimit         string
+	MemoryLimitMiB   *int
+	Volumes          []VolumeMount
+	Env              []EnvVar
+	Secrets          []SecretInput
+}
+
+// ConfigInput is a later change to limits, volumes, env, and secrets.
+type ConfigInput struct {
+	CPULimit       string
+	MemoryLimitMiB *int
+	Volumes        []VolumeMount
+	Env            []EnvVar
+	Secrets        []SecretInput
 }
 
 // NormalizeApp canonicalizes and checks an application definition.
@@ -46,17 +83,250 @@ func NormalizeApp(in AppInput) (AppInput, error) {
 	if !ValidBranch(in.Branch) {
 		return AppInput{}, coded("invalid_branch", "ブランチ名に使えない文字が含まれています")
 	}
-	in.DockerfilePath = strings.TrimSpace(in.DockerfilePath)
-	if in.DockerfilePath == "" {
-		in.DockerfilePath = "Dockerfile"
+	in.Runtime = strings.TrimSpace(in.Runtime)
+	if in.Runtime == "" {
+		in.Runtime = "dockerfile"
 	}
-	if !ValidDockerfilePath(in.DockerfilePath) {
-		return AppInput{}, coded("invalid_dockerfile", "Dockerfile のパスはリポジトリ内の相対パスだけを指定できます")
+	if in.Runtime != "dockerfile" && in.Runtime != "compose" {
+		return AppInput{}, coded("invalid", "方式は dockerfile または compose です")
+	}
+	in.DockerfilePath = strings.TrimSpace(in.DockerfilePath)
+	in.ComposePath = strings.TrimSpace(in.ComposePath)
+	in.PublishedService = strings.TrimSpace(in.PublishedService)
+	if in.Runtime == "compose" {
+		if in.ComposePath == "" {
+			in.ComposePath = "compose.yaml"
+		}
+		if !ValidDockerfilePath(in.ComposePath) {
+			return AppInput{}, coded("invalid", "Compose ファイルのパスはリポジトリ内の相対パスだけを指定できます")
+		}
+		if !ValidServiceName(in.PublishedService) {
+			return AppInput{}, coded("invalid", "公開するサービス名を確認してください")
+		}
+		in.DockerfilePath = ""
+	} else {
+		if in.DockerfilePath == "" {
+			in.DockerfilePath = "Dockerfile"
+		}
+		if !ValidDockerfilePath(in.DockerfilePath) {
+			return AppInput{}, coded("invalid_dockerfile", "Dockerfile のパスはリポジトリ内の相対パスだけを指定できます")
+		}
+		in.ComposePath = ""
+		in.PublishedService = ""
 	}
 	if !validPort(in.ContainerPort) || !validPort(in.HostPort) || in.HostPort == 8000 {
 		return AppInput{}, coded("invalid_port", "ポートは 1 から 65535 の整数です。8000 は管理画面が使用しています")
 	}
+	cfg, err := NormalizeConfig(ConfigInput{
+		CPULimit:       in.CPULimit,
+		MemoryLimitMiB: in.MemoryLimitMiB,
+		Volumes:        in.Volumes,
+		Env:            in.Env,
+		Secrets:        in.Secrets,
+	}, in.Runtime)
+	if err != nil {
+		return AppInput{}, err
+	}
+	in.CPULimit = cfg.CPULimit
+	in.MemoryLimitMiB = cfg.MemoryLimitMiB
+	in.Volumes = cfg.Volumes
+	in.Env = cfg.Env
+	in.Secrets = cfg.Secrets
 	return in, nil
+}
+
+// NormalizeConfig checks limits, volumes, env, and secrets.
+func NormalizeConfig(in ConfigInput, runtime string) (ConfigInput, error) {
+	cpu, err := NormalizeCPULimit(in.CPULimit)
+	if err != nil {
+		return ConfigInput{}, err
+	}
+	mem, err := NormalizeMemoryLimit(in.MemoryLimitMiB)
+	if err != nil {
+		return ConfigInput{}, err
+	}
+	volumes, err := NormalizeVolumes(in.Volumes, runtime)
+	if err != nil {
+		return ConfigInput{}, err
+	}
+	env, secrets, err := NormalizeEnvSecrets(in.Env, in.Secrets)
+	if err != nil {
+		return ConfigInput{}, err
+	}
+	return ConfigInput{CPULimit: cpu, MemoryLimitMiB: mem, Volumes: volumes, Env: env, Secrets: secrets}, nil
+}
+
+// NormalizeCPULimit accepts empty or a decimal of at least 0.01.
+func NormalizeCPULimit(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", nil
+	}
+	if strings.Contains(raw, ",") {
+		return "", coded("invalid", "CPU 上限を確認してください")
+	}
+	n, err := strconv.ParseFloat(raw, 64)
+	if err != nil || n < 0.01 {
+		return "", coded("invalid", "CPU 上限を確認してください")
+	}
+	return strconv.FormatFloat(n, 'f', -1, 64), nil
+}
+
+// NormalizeMemoryLimit accepts nil or an integer of at least 6 MiB.
+func NormalizeMemoryLimit(raw *int) (*int, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	if *raw < 6 {
+		return nil, coded("invalid", "メモリ上限を確認してください")
+	}
+	v := *raw
+	return &v, nil
+}
+
+// NormalizeVolumes checks named volume mounts.
+func NormalizeVolumes(in []VolumeMount, runtime string) ([]VolumeMount, error) {
+	out := make([]VolumeMount, 0, len(in))
+	names := map[string]bool{}
+	paths := map[string]bool{}
+	for _, item := range in {
+		item.Name = strings.TrimSpace(item.Name)
+		item.Path = strings.TrimSpace(item.Path)
+		item.Service = strings.TrimSpace(item.Service)
+		if item.Name == "" && item.Path == "" && item.Service == "" {
+			continue
+		}
+		if !ValidVolumeName(item.Name) || !ValidMountPath(item.Path) {
+			return nil, coded("invalid", "Volume の名前とパスを確認してください")
+		}
+		if runtime == "compose" {
+			if !ValidServiceName(item.Service) {
+				return nil, coded("invalid", "Volume を付けるサービス名を確認してください")
+			}
+		} else {
+			item.Service = ""
+		}
+		if names[item.Name] || paths[item.Path] {
+			return nil, coded("invalid", "Volume の名前とパスはアプリケーション内で一意です")
+		}
+		names[item.Name] = true
+		paths[item.Path] = true
+		out = append(out, item)
+	}
+	return out, nil
+}
+
+// NormalizeEnvSecrets checks names and overlapping keys.
+func NormalizeEnvSecrets(env []EnvVar, secrets []SecretInput) ([]EnvVar, []SecretInput, error) {
+	seen := map[string]bool{}
+	outEnv := make([]EnvVar, 0, len(env))
+	for _, item := range env {
+		item.Name = strings.TrimSpace(item.Name)
+		if item.Name == "" && item.Value == "" {
+			continue
+		}
+		if !ValidEnvName(item.Name) || len(item.Value) > 4096 {
+			return nil, nil, coded("invalid", "環境変数の名前と値を確認してください")
+		}
+		if seen[item.Name] {
+			return nil, nil, coded("invalid", "環境変数と Secret の名前は重ねられません")
+		}
+		seen[item.Name] = true
+		outEnv = append(outEnv, item)
+	}
+	outSecrets := make([]SecretInput, 0, len(secrets))
+	for _, item := range secrets {
+		item.Name = strings.TrimSpace(item.Name)
+		if item.Name == "" && item.Value == "" {
+			continue
+		}
+		if !ValidEnvName(item.Name) || len(item.Value) > 4096 {
+			return nil, nil, coded("invalid", "Secret の名前と値を確認してください")
+		}
+		if seen[item.Name] {
+			return nil, nil, coded("invalid", "環境変数と Secret の名前は重ねられません")
+		}
+		seen[item.Name] = true
+		outSecrets = append(outSecrets, item)
+	}
+	return outEnv, outSecrets, nil
+}
+
+// ValidVolumeName allows a short volume key.
+func ValidVolumeName(s string) bool {
+	if len(s) < 1 || len(s) > 32 || s[0] == '-' || s[len(s)-1] == '-' {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		ok := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// ValidMountPath allows an absolute container path.
+func ValidMountPath(p string) bool {
+	if len(p) < 1 || len(p) > 200 || p[0] != '/' || strings.Contains(p, "\\") || strings.Contains(p, "..") {
+		return false
+	}
+	if strings.Contains(p, "//") {
+		return false
+	}
+	return true
+}
+
+// ValidEnvName allows a POSIX environment variable name.
+func ValidEnvName(s string) bool {
+	if len(s) < 1 || len(s) > 64 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		letter := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
+		digit := c >= '0' && c <= '9'
+		if i == 0 && !letter {
+			return false
+		}
+		if !letter && !digit {
+			return false
+		}
+	}
+	return true
+}
+
+// ValidServiceName allows a compose service name.
+func ValidServiceName(s string) bool {
+	if len(s) < 1 || len(s) > 64 {
+		return false
+	}
+	c := s[0]
+	if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
+		return false
+	}
+	for i := 1; i < len(s); i++ {
+		c := s[i]
+		ok := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// ParseMemoryMiB reads an optional memory limit from form text.
+func ParseMemoryMiB(raw string) (*int, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, nil
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil {
+		return nil, coded("invalid", "メモリ上限を確認してください")
+	}
+	return NormalizeMemoryLimit(&n)
 }
 
 // RejectLocalHostPort refuses 80 and 443 on the install target.

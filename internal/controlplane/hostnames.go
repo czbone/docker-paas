@@ -19,9 +19,11 @@ func (s *Server) addApplicationHostname(w http.ResponseWriter, r *http.Request) 
 	}
 	change, err := s.backend.AddApplicationHostname(r.Context(), id, hostname)
 	if err != nil {
+		s.audit(r, "application.hostname.add", "application", id, hostname, "failed")
 		s.writeErr(w, r, err, "/apps/"+id)
 		return
 	}
+	s.audit(r, "application.hostname.add", "application", id, hostname, "succeeded")
 	if isForm(r) {
 		http.Redirect(w, r, "/apps/"+id, http.StatusSeeOther)
 		return
@@ -38,9 +40,11 @@ func (s *Server) deleteApplicationHostname(w http.ResponseWriter, r *http.Reques
 	hostname := pathHostname(r)
 	change, err := s.backend.DeleteApplicationHostname(r.Context(), id, hostname)
 	if err != nil {
+		s.audit(r, "application.hostname.delete", "application", id, hostname, "failed")
 		s.writeErr(w, r, err, "/apps/"+id)
 		return
 	}
+	s.audit(r, "application.hostname.delete", "application", id, hostname, "succeeded")
 	if isForm(r) {
 		http.Redirect(w, r, "/apps/"+id, http.StatusSeeOther)
 		return
@@ -90,9 +94,11 @@ func (s *Server) addAdminHostname(w http.ResponseWriter, r *http.Request) {
 	hostnames, err := s.backend.AddAdminHostname(r.Context(), hostname)
 	if err != nil {
 		_ = restoreAdminRoutes(s.traefikDir, previous)
+		s.audit(r, "admin.hostname.add", "admin", "", hostname, "failed")
 		s.writeErr(w, r, err, "/settings")
 		return
 	}
+	s.audit(r, "admin.hostname.add", "admin", "", hostname, "succeeded")
 	if isForm(r) {
 		http.Redirect(w, r, "/settings", http.StatusSeeOther)
 		return
@@ -132,9 +138,11 @@ func (s *Server) deleteAdminHostname(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.backend.DeleteAdminHostname(r.Context(), hostname); err != nil {
 		_ = restoreAdminRoutes(s.traefikDir, previous)
+		s.audit(r, "admin.hostname.delete", "admin", "", hostname, "failed")
 		s.writeErr(w, r, err, "/settings")
 		return
 	}
+	s.audit(r, "admin.hostname.delete", "admin", "", hostname, "succeeded")
 	if isForm(r) {
 		http.Redirect(w, r, "/settings", http.StatusSeeOther)
 		return

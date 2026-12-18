@@ -122,6 +122,7 @@ func (s *Store) DeleteEnvironment(ctx context.Context, environmentID string) err
 	if err := tx.QueryRow(ctx, `
 		SELECT exists(SELECT 1 FROM applications WHERE environment_id=$1)
 			OR exists(SELECT 1 FROM jobs WHERE environment_id=$1)
+			OR exists(SELECT 1 FROM application_volumes WHERE environment_id=$1)
 	`, environmentID).Scan(&used); err != nil {
 		return err
 	}
@@ -405,15 +406,9 @@ func observedStatus(dockerState string) string {
 func applyObservations(ctx context.Context, tx pgx.Tx, environmentID string, obs []ContainerObservation) error {
 	seen := make([]string, 0, len(obs))
 	for _, item := range obs {
-		appID := item.ApplicationID
-		if !validID(appID) {
-			name := strings.TrimPrefix(item.Name, "/")
-			name = strings.TrimPrefix(name, "docker-paas-app-")
-			if validID(name) {
-				appID = name
-			} else {
-				continue
-			}
+		appID, published := publishedObservation(item)
+		if !published {
+			continue
 		}
 		status := observedStatus(item.Status)
 		seen = append(seen, appID)
@@ -443,6 +438,25 @@ func applyObservations(ctx context.Context, tx pgx.Tx, environmentID string, obs
 		  )
 	`, seen, environmentID)
 	return err
+}
+
+func publishedObservation(item ContainerObservation) (string, bool) {
+	name := strings.TrimPrefix(item.Name, "/")
+	appID := item.ApplicationID
+	if !validID(appID) {
+		rest := strings.TrimPrefix(name, "docker-paas-app-")
+		if validID(rest) {
+			appID = rest
+		} else if len(rest) > 37 && rest[36] == '-' && validID(rest[:36]) {
+			return rest[:36], false
+		} else {
+			return "", false
+		}
+	}
+	if name != "" && name != "docker-paas-app-"+appID {
+		return appID, false
+	}
+	return appID, true
 }
 
 const environmentSelect = `

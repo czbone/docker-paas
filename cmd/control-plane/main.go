@@ -41,6 +41,7 @@ func main() {
 	if cfg.acmeEmail != "" {
 		st.SetCertResolver("letsencrypt")
 	}
+	st.SetConfigKey(cfg.configKey)
 	api := controlplane.New(st, cfg.agentToken)
 	resolver := ""
 	if cfg.acmeEmail != "" {
@@ -82,6 +83,7 @@ type config struct {
 	acmeEmail     string
 	traefikDir    string
 	uiURL         string
+	configKey     string
 }
 
 func loadConfig() (config, error) {
@@ -94,6 +96,7 @@ func loadConfig() (config, error) {
 		acmeEmail:     strings.TrimSpace(os.Getenv("ACME_EMAIL")),
 		traefikDir:    strings.TrimSpace(os.Getenv("TRAEFIK_DYNAMIC_DIR")),
 		uiURL:         strings.TrimSpace(os.Getenv("ADMIN_UI_URL")),
+		configKey:     strings.TrimSpace(os.Getenv("CONFIG_KEY")),
 	}
 	if cfg.adminEmail == "" {
 		cfg.adminEmail = "admin@localhost"

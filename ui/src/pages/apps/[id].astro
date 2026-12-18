@@ -44,6 +44,14 @@ const accessURLs = app && env?.name === "local" ? appAccessURLs(Astro.url, app.h
 const rollbackImage = detail.data?.rollback_image_ref ?? "";
 const deleteAllowed = stopAllowed && app?.desired_state === "stopped" && app.observed_status !== "running" && !active;
 const hostnameAllowed = env?.name === "local" && !active && (app?.observed_status !== "running" || deployAllowed);
+const volumes = detail.data?.volumes ?? app?.volumes ?? [];
+const envVars = detail.data?.env ?? app?.env ?? [];
+const secretNames = detail.data?.secret_names ?? app?.secret_names ?? [];
+const configAllowed = !active && (app?.observed_status !== "running" || deployAllowed);
+const volumeLines = volumes.map((item) => item.service ? `${item.name}:${item.path}:${item.service}` : `${item.name}:${item.path}`).join("\n");
+const envLines = envVars.map((item) => `${item.name}=${item.value}`).join("\n");
+const secretLines = secretNames.map((name) => `${name}=`).join("\n");
+const volumeDeleteAllowed = stopAllowed && app?.desired_state === "stopped" && app.observed_status !== "running" && !active;
 ---
 
 <Base title={app?.name ?? "アプリケーション"} email={me.data.email} refresh={active}>
@@ -72,7 +80,12 @@ const hostnameAllowed = env?.name === "local" && !active && (app?.observed_statu
 
       <section class="panel meta">
         <p>リポジトリ <a href={app.repo_url}>{app.repo_url}</a></p>
-        <p>ブランチ {app.branch || "既定ブランチ"} / Dockerfile <code>{app.dockerfile_path}</code></p>
+        <p>方式 {app.runtime === "compose" ? "Compose" : "Dockerfile"}</p>
+        {app.runtime === "compose" ? (
+          <p>ブランチ {app.branch || "既定ブランチ"} / Compose <code>{app.compose_path}</code> / 公開サービス <code>{app.published_service}</code></p>
+        ) : (
+          <p>ブランチ {app.branch || "既定ブランチ"} / Dockerfile <code>{app.dockerfile_path}</code></p>
+        )}
         <p>配置先 {env?.name || "—"}</p>
         <p>ホスト {app.host_port} → コンテナ {app.container_port}</p>
         {accessURLs.length > 0 ? (
@@ -103,7 +116,51 @@ const hostnameAllowed = env?.name === "local" && !active && (app?.observed_statu
             <button class="danger" type="submit" disabled={!deleteAllowed}>削除</button>
           </form>
         </div>
-        <p class="meta">削除は、停止が成功したあとにできます。配置先のローカルイメージも消します。</p>
+        <p class="meta">削除は、停止が成功したあとにできます。配置先のローカルイメージも消します。Volume は残します。</p>
+      </section>
+
+      <section class="panel">
+        <h2>上限、Volume、環境変数、Secret</h2>
+        <p class="meta">稼働中の変更は、設定変更の処理が成功したあとで確定します。Secret の値は再表示しません。空の Secret は今の値を残します。</p>
+        <form method="post" action={`/api/v1/applications/${app.id}/config`}>
+          <div class="form-grid">
+            <label>
+              CPU 上限
+              <input name="cpu_limit" value={app.cpu_limit ?? ""} placeholder="空なら上限なし" disabled={!configAllowed} />
+            </label>
+            <label>
+              メモリ上限 (MiB)
+              <input name="memory_limit_mib" type="number" min="6" value={app.memory_limit_mib ?? ""} placeholder="空なら上限なし" disabled={!configAllowed} />
+            </label>
+            <label class="wide">
+              Volume
+              <textarea name="volumes" disabled={!configAllowed}>{volumeLines}</textarea>
+            </label>
+            <label class="wide">
+              環境変数
+              <textarea name="env" disabled={!configAllowed}>{envLines}</textarea>
+            </label>
+            <label class="wide">
+              Secret
+              <textarea name="secrets" disabled={!configAllowed} placeholder="NAME=value">{secretLines}</textarea>
+            </label>
+          </div>
+          <div class="actions">
+            <button type="submit" disabled={!configAllowed}>設定を保存</button>
+          </div>
+        </form>
+        {volumes.length > 0 && (
+          <ul>
+            {volumes.map((item) => (
+              <li class="row">
+                <span>{item.name} → {item.path}{item.service ? ` (${item.service})` : ""}</span>
+                <form method="post" action={`/api/v1/volumes/${item.id}/delete`}>
+                  <button class="danger" type="submit" disabled={!volumeDeleteAllowed}>Volume を削除</button>
+                </form>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
 
       {env?.name === "local" && (

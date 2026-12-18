@@ -79,15 +79,21 @@ func TestSchemaHasNoExtensionColumns(t *testing.T) {
 	assertColumns(t, s, "agents", "id", "environment_id", "name", "last_seen_at", "created_at", "token_hash")
 	assertColumns(t, s, "applications",
 		"id", "name", "repo_url", "branch", "dockerfile_path", "host_port", "container_port",
-		"desired_state", "observed_status", "health_status", "container_id", "image_ref", "log_tail", "observed_at", "created_at", "updated_at", "environment_id")
+		"desired_state", "observed_status", "health_status", "container_id", "image_ref", "log_tail", "observed_at", "created_at", "updated_at", "environment_id",
+		"runtime", "compose_path", "published_service", "cpu_limit", "memory_limit_mib")
 	assertColumns(t, s, "deployments",
 		"id", "application_id", "repo_url", "branch", "dockerfile_path", "host_port", "container_port",
-		"action", "status", "image_ref", "container_id", "error", "created_at", "finished_at")
+		"action", "status", "image_ref", "container_id", "error", "created_at", "finished_at", "image_refs", "compose_runtime")
 	assertColumns(t, s, "deployment_targets", "id", "application_id", "environment_id", "created_at")
 	assertColumns(t, s, "jobs",
 		"id", "application_id", "deployment_id", "type", "status", "payload", "result", "error", "created_at", "started_at", "finished_at", "environment_id")
 	assertColumns(t, s, "application_hostnames", "hostname", "application_id", "created_at")
 	assertColumns(t, s, "admin_hostnames", "hostname", "created_at")
+	assertColumns(t, s, "application_volumes", "id", "application_id", "environment_id", "name", "mount_path", "service", "docker_name", "created_at")
+	assertColumns(t, s, "application_env", "application_id", "name", "value")
+	assertColumns(t, s, "application_secrets", "application_id", "name", "ciphertext")
+	assertColumns(t, s, "application_config_pending", "application_id", "job_id", "payload")
+	assertColumns(t, s, "audit_logs", "id", "created_at", "action", "target_type", "target_id", "target_name", "result")
 	var absent bool
 	if err := s.pool.QueryRow(context.Background(), `SELECT to_regclass('public.platform_environments') IS NULL`).Scan(&absent); err != nil {
 		t.Fatal(err)
@@ -99,7 +105,7 @@ func TestSchemaHasNoExtensionColumns(t *testing.T) {
 	if err := s.pool.QueryRow(context.Background(), `SELECT coalesce(string_agg(version, ',' ORDER BY version), '') FROM schema_migrations`).Scan(&versions); err != nil {
 		t.Fatal(err)
 	}
-	if versions != "001_init.sql,002_environment_scope.sql,003_deployment_target.sql,004_application_name.sql,005_delete_job.sql,006_hostnames.sql" {
+	if versions != "001_init.sql,002_environment_scope.sql,003_deployment_target.sql,004_application_name.sql,005_delete_job.sql,006_hostnames.sql,007_runtime_ops.sql,008_compose_runtime.sql" {
 		t.Fatalf("applied %q", versions)
 	}
 }

@@ -105,15 +105,16 @@ func (s *Store) changeApplicationHostname(ctx context.Context, appID, hostname s
 	if err := lockSingleton(ctx, tx); err != nil {
 		return HostnameChange{}, err
 	}
-	var envID, observed, imageRef, envName string
+	var envID, observed, imageRef, envName, runtime, published string
 	var hostPort, containerPort int
 	err = tx.QueryRow(ctx, `
-		SELECT a.environment_id, a.observed_status, a.image_ref, a.host_port, a.container_port, e.name
+		SELECT a.environment_id, a.observed_status, a.image_ref, a.host_port, a.container_port, e.name,
+		       a.runtime, a.published_service
 		FROM applications a
 		JOIN docker_environments e ON e.id = a.environment_id
 		WHERE a.id=$1
 		FOR UPDATE OF a
-	`, appID).Scan(&envID, &observed, &imageRef, &hostPort, &containerPort, &envName)
+	`, appID).Scan(&envID, &observed, &imageRef, &hostPort, &containerPort, &envName, &runtime, &published)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return HostnameChange{}, ErrNotFound
 	}
@@ -142,15 +143,27 @@ func (s *Store) changeApplicationHostname(ctx context.Context, appID, hostname s
 		if err != nil {
 			return HostnameChange{}, err
 		}
+		imageRefs, err := currentImageRefs(ctx, tx, appID)
+		if err != nil {
+			return HostnameChange{}, err
+		}
+		composeRuntime, err := currentComposeRuntime(ctx, tx, appID)
+		if err != nil {
+			return HostnameChange{}, err
+		}
 		payload, err := json.Marshal(jobspec.Publish{
-			ApplicationID: appID,
-			ImageRef:      imageRef,
-			Hostnames:     next,
-			HostPort:      hostPort,
-			ContainerPort: containerPort,
-			ContainerName: name,
-			Network:       localNetwork,
-			CertResolver:  s.certResolver,
+			ApplicationID:    appID,
+			ImageRef:         imageRef,
+			Hostnames:        next,
+			HostPort:         hostPort,
+			ContainerPort:    containerPort,
+			ContainerName:    name,
+			Network:          localNetwork,
+			CertResolver:     s.certResolver,
+			Runtime:          runtime,
+			PublishedService: published,
+			ImageRefs:        imageRefs,
+			ComposeRuntime:   composeRuntime,
 		})
 		if err != nil {
 			return HostnameChange{}, err

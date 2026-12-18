@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"docker-paas/internal/jobspec"
 	"docker-paas/internal/runtime"
 	"docker-paas/internal/validate"
 )
@@ -50,24 +51,84 @@ type Environment struct {
 
 // Application is the desired definition plus the last observation.
 type Application struct {
-	ID             string     `json:"id"`
-	Name           string     `json:"name"`
-	RepoURL        string     `json:"repo_url"`
-	Branch         string     `json:"branch"`
-	DockerfilePath string     `json:"dockerfile_path"`
-	HostPort       int        `json:"host_port"`
-	ContainerPort  int        `json:"container_port"`
-	EnvironmentID  string     `json:"environment_id"`
-	DesiredState   string     `json:"desired_state"`
-	ObservedStatus string     `json:"observed_status"`
-	HealthStatus   string     `json:"health_status"`
-	ContainerID    string     `json:"container_id"`
-	ImageRef       string     `json:"image_ref"`
-	LogTail        string     `json:"log_tail,omitempty"`
-	ObservedAt     *time.Time `json:"observed_at"`
-	CreatedAt      time.Time  `json:"created_at"`
-	UpdatedAt      time.Time  `json:"updated_at"`
-	Hostnames      []string   `json:"hostnames"`
+	ID               string            `json:"id"`
+	Name             string            `json:"name"`
+	RepoURL          string            `json:"repo_url"`
+	Branch           string            `json:"branch"`
+	DockerfilePath   string            `json:"dockerfile_path"`
+	HostPort         int               `json:"host_port"`
+	ContainerPort    int               `json:"container_port"`
+	EnvironmentID    string            `json:"environment_id"`
+	DesiredState     string            `json:"desired_state"`
+	ObservedStatus   string            `json:"observed_status"`
+	HealthStatus     string            `json:"health_status"`
+	ContainerID      string            `json:"container_id"`
+	ImageRef         string            `json:"image_ref"`
+	LogTail          string            `json:"log_tail,omitempty"`
+	ObservedAt       *time.Time        `json:"observed_at"`
+	CreatedAt        time.Time         `json:"created_at"`
+	UpdatedAt        time.Time         `json:"updated_at"`
+	Hostnames        []string          `json:"hostnames"`
+	Runtime          string            `json:"runtime"`
+	ComposePath      string            `json:"compose_path"`
+	PublishedService string            `json:"published_service"`
+	CPULimit         string            `json:"cpu_limit"`
+	MemoryLimitMiB   *int              `json:"memory_limit_mib"`
+	Volumes          []Volume          `json:"volumes,omitempty"`
+	Env              []validate.EnvVar `json:"env,omitempty"`
+	SecretNames      []string          `json:"secret_names,omitempty"`
+}
+
+// Volume is one named volume row.
+type Volume struct {
+	ID            string  `json:"id"`
+	ApplicationID *string `json:"application_id"`
+	EnvironmentID string  `json:"environment_id"`
+	Name          string  `json:"name"`
+	Path          string  `json:"path"`
+	Service       string  `json:"service"`
+	DockerName    string  `json:"docker_name"`
+}
+
+// ConfigView is the confirmed limits, volumes, env, and secret names.
+type ConfigView struct {
+	CPULimit       string            `json:"cpu_limit"`
+	MemoryLimitMiB *int              `json:"memory_limit_mib"`
+	Volumes        []Volume          `json:"volumes"`
+	Env            []validate.EnvVar `json:"env"`
+	SecretNames    []string          `json:"secret_names"`
+}
+
+// ConfigChange is the result of a config update. Job is set when configure was queued.
+type ConfigChange struct {
+	Config ConfigView
+	Job    *Job
+}
+
+// RuntimeConfig is the decrypted settings an agent needs to start containers.
+type RuntimeConfig struct {
+	CPULimit       string                 `json:"cpu_limit"`
+	MemoryLimitMiB *int                   `json:"memory_limit_mib"`
+	Volumes        []validate.VolumeMount `json:"volumes"`
+	Env            []validate.EnvVar      `json:"env"`
+	Secrets        []validate.EnvVar      `json:"secrets"`
+}
+
+// AuditLog is one recorded administrator change.
+type AuditLog struct {
+	ID         string    `json:"id"`
+	CreatedAt  time.Time `json:"created_at"`
+	Action     string    `json:"action"`
+	TargetType string    `json:"target_type"`
+	TargetID   string    `json:"target_id"`
+	TargetName string    `json:"target_name"`
+	Result     string    `json:"result"`
+}
+
+// ComposeServiceStatus is a supplemental compose service observation.
+type ComposeServiceStatus struct {
+	Name   string `json:"name"`
+	Status string `json:"status"`
 }
 
 // Deployment is one requested rollout.
@@ -104,11 +165,15 @@ type Job struct {
 
 // ApplicationDetail is the management view of one application.
 type ApplicationDetail struct {
-	Application      Application  `json:"application"`
-	Deployments      []Deployment `json:"deployments"`
-	Jobs             []Job        `json:"jobs"`
-	RollbackImageRef string       `json:"rollback_image_ref"`
-	Hostnames        []string     `json:"hostnames"`
+	Application      Application            `json:"application"`
+	Deployments      []Deployment           `json:"deployments"`
+	Jobs             []Job                  `json:"jobs"`
+	RollbackImageRef string                 `json:"rollback_image_ref"`
+	Hostnames        []string               `json:"hostnames"`
+	Volumes          []Volume               `json:"volumes"`
+	Env              []validate.EnvVar      `json:"env"`
+	SecretNames      []string               `json:"secret_names"`
+	Services         []ComposeServiceStatus `json:"services,omitempty"`
 }
 
 // HostnameChange is the result of adding or removing an application hostname.
@@ -134,6 +199,7 @@ type ContainerObservation struct {
 	Health        string `json:"health"`
 	Logs          string `json:"logs"`
 	ApplicationID string `json:"application_id"`
+	Service       string `json:"service,omitempty"`
 }
 
 // AgentAuth is the agent selected by a bearer token.
@@ -154,12 +220,14 @@ type EngineReport struct {
 
 // JobResult is the agent's report for one job.
 type JobResult struct {
-	Status         string `json:"status"`
-	Error          string `json:"error"`
-	ContainerID    string `json:"container_id"`
-	ImageRef       string `json:"image_ref"`
-	Logs           string `json:"logs"`
-	ObservedStatus string `json:"observed_status"`
+	Status         string                            `json:"status"`
+	Error          string                            `json:"error"`
+	ContainerID    string                            `json:"container_id"`
+	ImageRef       string                            `json:"image_ref"`
+	Logs           string                            `json:"logs"`
+	ObservedStatus string                            `json:"observed_status"`
+	ImageRefs      map[string]string                 `json:"image_refs,omitempty"`
+	ComposeRuntime map[string]jobspec.ComposeService `json:"compose_runtime,omitempty"`
 }
 
 // AppInput is the validated application definition stored by this package.

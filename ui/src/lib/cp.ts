@@ -41,6 +41,39 @@ export interface Application {
   created_at: string;
   updated_at: string;
   hostnames?: string[];
+  runtime?: string;
+  compose_path?: string;
+  published_service?: string;
+  cpu_limit?: string;
+  memory_limit_mib?: number | null;
+  volumes?: Volume[];
+  env?: EnvVar[];
+  secret_names?: string[];
+}
+
+export interface Volume {
+  id: string;
+  application_id?: string | null;
+  environment_id: string;
+  name: string;
+  path: string;
+  service: string;
+  docker_name: string;
+}
+
+export interface EnvVar {
+  name: string;
+  value: string;
+}
+
+export interface AuditLog {
+  id: string;
+  created_at: string;
+  action: string;
+  target_type: string;
+  target_id: string;
+  target_name: string;
+  result: string;
 }
 
 export interface Deployment {
@@ -78,6 +111,9 @@ export interface ApplicationDetail {
   jobs: Job[];
   rollback_image_ref: string;
   hostnames: string[];
+  volumes?: Volume[];
+  env?: EnvVar[];
+  secret_names?: string[];
 }
 
 export interface Hostnames {
@@ -249,6 +285,10 @@ export function jobLabel(value: string): string {
       return "ロールバック";
     case "publish":
       return "公開";
+    case "configure":
+      return "設定変更";
+    case "volume_delete":
+      return "Volume 削除";
     default:
       return value;
   }

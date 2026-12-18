@@ -58,3 +58,39 @@ func ImageRef(appID, deploymentID string) (string, error) {
 	}
 	return "docker-paas/app-" + appID + ":" + deploymentID, nil
 }
+
+// ComposeImageRef is the local image tag for one compose service.
+func ComposeImageRef(appID, service, deploymentID string) (string, error) {
+	if !Valid(appID) || !Valid(deploymentID) || service == "" {
+		return "", fmt.Errorf("invalid id")
+	}
+	return "docker-paas/app-" + appID + "-" + service + ":" + deploymentID, nil
+}
+
+// ComposeContainerName is the container name for a non-published compose service.
+func ComposeContainerName(appID, service string) (string, error) {
+	name, err := ContainerName(appID)
+	if err != nil {
+		return "", err
+	}
+	if service == "" {
+		return "", fmt.Errorf("invalid service")
+	}
+	return name + "-" + service, nil
+}
+
+// VolumeDockerName is the Docker volume name for one application volume.
+func VolumeDockerName(appID, volumeName string) (string, error) {
+	if !Valid(appID) || volumeName == "" {
+		return "", fmt.Errorf("invalid volume")
+	}
+	return "docker-paas-vol-" + appID + "-" + volumeName, nil
+}
+
+// ComposeNetworkName is the internal network for one compose application.
+func ComposeNetworkName(appID string) (string, error) {
+	if !Valid(appID) {
+		return "", fmt.Errorf("invalid application id")
+	}
+	return "docker-paas-net-" + appID, nil
+}

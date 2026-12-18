@@ -48,7 +48,8 @@ read_secret() {
 postgres=$(read_secret "${tmp}/data/secrets/postgres_password")
 agent=$(read_secret "${tmp}/data/secrets/agent_token")
 admin=$(read_secret "${tmp}/data/secrets/admin_password")
-[[ -n "$postgres" && -n "$agent" && -n "$admin" ]] || fail "empty secret"
+config=$(read_secret "${tmp}/data/secrets/config_key")
+[[ -n "$postgres" && -n "$agent" && -n "$admin" && -n "$config" ]] || fail "empty secret"
 if [[ "$(uname -s)" == "Linux" ]]; then
   [[ "$(file_mode "${tmp}/data")" == "700" ]] || fail "data mode"
   [[ "$(file_mode "${tmp}/data/secrets")" == "700" ]] || fail "secrets mode"
@@ -64,6 +65,7 @@ fi
 [[ "$(read_secret "${tmp}/data/secrets/postgres_password")" == "$postgres" ]] || fail "postgres overwritten"
 [[ "$(read_secret "${tmp}/data/secrets/agent_token")" == "$agent" ]] || fail "token overwritten"
 [[ "$(read_secret "${tmp}/data/secrets/admin_password")" == "$admin" ]] || fail "admin overwritten"
+[[ "$(read_secret "${tmp}/data/secrets/config_key")" == "$config" ]] || fail "config key overwritten"
 
 : > "${tmp}/data/secrets/agent_token"
 prepare_secrets "${tmp}/data"

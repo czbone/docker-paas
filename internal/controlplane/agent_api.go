@@ -99,6 +99,19 @@ func (s *Server) agentClaim(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, job)
 }
 
+func (s *Server) agentRuntimeConfig(w http.ResponseWriter, r *http.Request) {
+	auth, ok := s.agentAuth(w, r)
+	if !ok {
+		return
+	}
+	cfg, err := s.backend.RuntimeConfig(r.Context(), auth.EnvironmentID, r.PathValue("id"))
+	if err != nil {
+		s.writeErr(w, r, err, "/apps")
+		return
+	}
+	writeJSON(w, http.StatusOK, cfg)
+}
+
 func (s *Server) agentResult(w http.ResponseWriter, r *http.Request) {
 	auth, ok := s.agentAuth(w, r)
 	if !ok {

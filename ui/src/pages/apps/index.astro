@@ -30,7 +30,7 @@ const deployAllowed = anyDeployable(envs.data);
   <div class="page-head">
     <div>
       <h1>アプリケーション</h1>
-      <p class="lede">公開 GitHub リポジトリの Dockerfile からコンテナを起動します。</p>
+      <p class="lede">公開 GitHub リポジトリの Dockerfile または Compose からコンテナを起動します。</p>
     </div>
     {deployAllowed ? (
       <a class="button" href="/apps/new">アプリケーションを作成</a>

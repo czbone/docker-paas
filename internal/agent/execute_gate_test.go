@@ -34,12 +34,21 @@ func TestExecuteRefusesChangeUnlessStandalone(t *testing.T) {
 		{name: "standalone delete rejects an empty application", kind: "delete", state: "inactive", want: "アプリケーション ID が不正なため削除しませんでした", enter: true},
 		{name: "swarm publish", kind: "publish", state: "active", want: "検出した実行方式が standalone ではないため実行しませんでした"},
 		{name: "standalone publish rejects a bad image", kind: "publish", state: "inactive", want: "付け替えるイメージが不正なため実行しませんでした", enter: true},
+		{name: "swarm configure", kind: "configure", state: "active", want: "検出した実行方式が standalone ではないため実行しませんでした"},
+		{name: "standalone configure rejects a bad image", kind: "configure", state: "inactive", want: "付け替えるイメージが不正なため実行しませんでした", enter: true},
+		{name: "swarm volume delete", kind: "volume_delete", state: "active", want: "検出した実行方式が standalone ではないため実行しませんでした"},
+		{name: "standalone volume delete rejects a bad name", kind: "volume_delete", state: "inactive", want: "Volume 名が不正なため削除しませんでした", enter: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			docker := &gateDocker{state: tt.state, infoErr: tt.infoErr}
 			var posted map[string]string
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodGet {
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = w.Write([]byte(`{}`))
+					return
+				}
 				body, _ := io.ReadAll(r.Body)
 				if err := json.Unmarshal(body, &posted); err != nil {
 					t.Errorf("result: %v", err)
@@ -161,6 +170,36 @@ func (d *gateDocker) ImageExists(context.Context, string) (bool, error) {
 func (d *gateDocker) ContainerLogs(context.Context, string) (string, error) {
 	d.calls = append(d.calls, "logs")
 	return "", nil
+}
+
+func (d *gateDocker) PullImage(context.Context, string) error {
+	d.calls = append(d.calls, "pull")
+	return nil
+}
+
+func (d *gateDocker) EnsureNetwork(context.Context, string, string) error {
+	d.calls = append(d.calls, "network")
+	return nil
+}
+
+func (d *gateDocker) RemoveNetwork(context.Context, string) error {
+	d.calls = append(d.calls, "rmnet")
+	return nil
+}
+
+func (d *gateDocker) EnsureVolume(context.Context, string, string) error {
+	d.calls = append(d.calls, "volume")
+	return nil
+}
+
+func (d *gateDocker) RemoveVolume(context.Context, string, string) error {
+	d.calls = append(d.calls, "rmvol")
+	return nil
+}
+
+func (d *gateDocker) RemoveAppContainers(context.Context, string) error {
+	d.calls = append(d.calls, "remove")
+	return nil
 }
 
 func (d *gateDocker) callsContain(names ...string) bool {

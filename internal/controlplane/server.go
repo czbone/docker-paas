@@ -46,6 +46,12 @@ type Backend interface {
 	ListAdminHostnames(ctx context.Context) ([]string, error)
 	AddAdminHostname(ctx context.Context, hostname string) ([]string, error)
 	DeleteAdminHostname(ctx context.Context, hostname string) error
+	UpdateConfig(ctx context.Context, id string, in validate.ConfigInput) (store.ConfigChange, error)
+	ListVolumes(ctx context.Context) ([]store.Volume, error)
+	DeleteVolume(ctx context.Context, id string) (store.Job, store.Volume, error)
+	ListAuditLogs(ctx context.Context) ([]store.AuditLog, error)
+	RecordAudit(ctx context.Context, action, targetType, targetID, targetName, result string) error
+	RuntimeConfig(ctx context.Context, environmentID, jobID string) (store.RuntimeConfig, error)
 	Hello(ctx context.Context, environmentID string, rep store.EngineReport) (store.Environment, error)
 	Heartbeat(ctx context.Context, environmentID string, rep store.EngineReport) error
 	ClaimJob(ctx context.Context, environmentID string) (store.Job, error)
@@ -103,6 +109,12 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/v1/applications/{id}/hostnames", s.requireUser(s.addApplicationHostname))
 	mux.HandleFunc("DELETE /api/v1/applications/{id}/hostnames/{hostname}", s.requireUser(s.deleteApplicationHostname))
 	mux.HandleFunc("POST /api/v1/applications/{id}/hostnames/{hostname}/delete", s.requireUser(s.deleteApplicationHostname))
+	mux.HandleFunc("PUT /api/v1/applications/{id}/config", s.requireUser(s.updateConfig))
+	mux.HandleFunc("POST /api/v1/applications/{id}/config", s.requireUser(s.updateConfig))
+	mux.HandleFunc("GET /api/v1/volumes", s.requireUser(s.listVolumes))
+	mux.HandleFunc("DELETE /api/v1/volumes/{id}", s.requireUser(s.deleteVolume))
+	mux.HandleFunc("POST /api/v1/volumes/{id}/delete", s.requireUser(s.deleteVolume))
+	mux.HandleFunc("GET /api/v1/audit-logs", s.requireUser(s.listAuditLogs))
 	mux.HandleFunc("GET /api/v1/admin-hostnames", s.requireUser(s.listAdminHostnames))
 	mux.HandleFunc("POST /api/v1/admin-hostnames", s.requireUser(s.addAdminHostname))
 	mux.HandleFunc("DELETE /api/v1/admin-hostnames/{hostname}", s.requireUser(s.deleteAdminHostname))
@@ -111,6 +123,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/v1/agent/hello", s.agentHello)
 	mux.HandleFunc("POST /api/v1/agent/heartbeat", s.agentHeartbeat)
 	mux.HandleFunc("GET /api/v1/agent/jobs", s.agentClaim)
+	mux.HandleFunc("GET /api/v1/agent/jobs/{id}/runtime-config", s.agentRuntimeConfig)
 	mux.HandleFunc("POST /api/v1/agent/jobs/{id}/result", s.agentResult)
 	return logRequests(recoverPanics(mux))
 }
