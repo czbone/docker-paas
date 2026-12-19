@@ -45,12 +45,16 @@ func (s *Server) getEnvironment(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) deleteEnvironment(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	name := ""
+	if env, err := s.backend.GetEnvironment(r.Context(), id); err == nil {
+		name = env.Name
+	}
 	if err := s.backend.DeleteEnvironment(r.Context(), id); err != nil {
-		s.audit(r, "environment.delete", "environment", id, "", "failed")
+		s.audit(r, "environment.delete", "environment", id, name, "failed")
 		s.writeErr(w, r, err, "/environments")
 		return
 	}
-	s.audit(r, "environment.delete", "environment", id, "", "succeeded")
+	s.audit(r, "environment.delete", "environment", id, name, "succeeded")
 	if isForm(r) {
 		http.Redirect(w, r, "/environments", http.StatusSeeOther)
 		return

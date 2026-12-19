@@ -117,6 +117,41 @@ func TestNormalizeAppComposeAndLimits(t *testing.T) {
 	}
 }
 
+func TestNormalizeCPULimit(t *testing.T) {
+	ok := map[string]string{
+		"":      "",
+		"  ":    "",
+		"0.01":  "0.01",
+		"0.25":  "0.25",
+		"1":     "1",
+		" 1.50": "1.5",
+	}
+	for raw, want := range ok {
+		got, err := NormalizeCPULimit(raw)
+		if err != nil || got != want {
+			t.Fatalf("%q -> %q %v, want %q", raw, got, err, want)
+		}
+	}
+	for _, raw := range []string{"NaN", "Inf", "+Inf", "-Inf", "1e2", "1E-2", "0,25", "+1", "-1", ".5", "1.", "0.001", "abc", "1.2.3"} {
+		if _, err := NormalizeCPULimit(raw); err == nil {
+			t.Fatalf("accepted %q", raw)
+		}
+	}
+}
+
+func TestRequireVolumeServices(t *testing.T) {
+	services := map[string]struct{}{"web": {}, "db": {}}
+	if err := RequireVolumeServices([]VolumeMount{{Name: "data", Path: "/data", Service: "web"}}, services); err != nil {
+		t.Fatal(err)
+	}
+	if err := RequireVolumeServices([]VolumeMount{{Name: "data", Path: "/data", Service: "missing"}}, services); err == nil {
+		t.Fatal("missing service accepted")
+	}
+	if err := RequireVolumeServices([]VolumeMount{{Name: "data", Path: "/data", Service: "web"}}, map[string]struct{}{}); err == nil {
+		t.Fatal("empty compose runtime accepted")
+	}
+}
+
 func TestHostname(t *testing.T) {
 	got, err := NormalizeHostname(" App.Example.COM ")
 	if err != nil || got != "app.example.com" {

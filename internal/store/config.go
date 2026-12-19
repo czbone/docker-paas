@@ -62,6 +62,19 @@ func (s *Store) UpdateConfig(ctx context.Context, appID string, in validate.Conf
 	if err != nil {
 		return ConfigChange{}, err
 	}
+	if runtime == "compose" {
+		composeRuntime, err := currentComposeRuntime(ctx, tx, appID)
+		if err != nil {
+			return ConfigChange{}, err
+		}
+		services := make(map[string]struct{}, len(composeRuntime))
+		for name := range composeRuntime {
+			services[name] = struct{}{}
+		}
+		if err := validate.RequireVolumeServices(normalized.Volumes, services); err != nil {
+			return ConfigChange{}, err
+		}
+	}
 	if err := rejectActiveJob(ctx, tx, appID); err != nil {
 		return ConfigChange{}, err
 	}

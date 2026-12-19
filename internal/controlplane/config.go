@@ -9,15 +9,16 @@ import (
 
 func (s *Server) updateConfig(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	name := s.applicationAuditName(r, id)
 	in, err := readConfigInput(w, r)
 	if err != nil {
-		s.audit(r, "application.config", "application", id, "", "failed")
+		s.audit(r, "application.config", "application", id, name, "failed")
 		s.writeErr(w, r, err, "/apps/"+id)
 		return
 	}
 	change, err := s.backend.UpdateConfig(r.Context(), id, in)
 	if err != nil {
-		s.audit(r, "application.config", "application", id, "", "failed")
+		s.audit(r, "application.config", "application", id, name, "failed")
 		s.writeErr(w, r, err, "/apps/"+id)
 		return
 	}
@@ -25,7 +26,7 @@ func (s *Server) updateConfig(w http.ResponseWriter, r *http.Request) {
 	if change.Job != nil {
 		action = "application.configure"
 	}
-	s.audit(r, action, "application", id, "", "succeeded")
+	s.audit(r, action, "application", id, name, "succeeded")
 	if isForm(r) {
 		http.Redirect(w, r, "/apps/"+id, http.StatusSeeOther)
 		return
@@ -48,9 +49,10 @@ func (s *Server) listVolumes(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) deleteVolume(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	volName := s.volumeAuditName(r, id)
 	job, vol, err := s.backend.DeleteVolume(r.Context(), id)
 	if err != nil {
-		s.audit(r, "volume.delete", "volume", id, "", "failed")
+		s.audit(r, "volume.delete", "volume", id, volName, "failed")
 		s.writeErr(w, r, err, "/volumes")
 		return
 	}
@@ -77,6 +79,27 @@ func (s *Server) listAuditLogs(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) audit(r *http.Request, action, targetType, targetID, targetName, result string) {
 	_ = s.backend.RecordAudit(r.Context(), action, targetType, targetID, targetName, result)
+}
+
+func (s *Server) applicationAuditName(r *http.Request, id string) string {
+	detail, err := s.backend.GetApplication(r.Context(), id)
+	if err != nil {
+		return ""
+	}
+	return detail.Application.Name
+}
+
+func (s *Server) volumeAuditName(r *http.Request, id string) string {
+	items, err := s.backend.ListVolumes(r.Context())
+	if err != nil {
+		return ""
+	}
+	for _, item := range items {
+		if item.ID == id {
+			return item.Name
+		}
+	}
+	return ""
 }
 
 func readConfigInput(w http.ResponseWriter, r *http.Request) (validate.ConfigInput, error) {

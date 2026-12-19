@@ -2,6 +2,7 @@ package validate
 
 import (
 	"fmt"
+	"math"
 	"net/url"
 	"path"
 	"strconv"
@@ -162,14 +163,45 @@ func NormalizeCPULimit(raw string) (string, error) {
 	if raw == "" {
 		return "", nil
 	}
-	if strings.Contains(raw, ",") {
+	if !validCPULimitText(raw) {
 		return "", coded("invalid", "CPU 上限を確認してください")
 	}
 	n, err := strconv.ParseFloat(raw, 64)
-	if err != nil || n < 0.01 {
+	if err != nil || math.IsNaN(n) || math.IsInf(n, 0) || n < 0.01 {
 		return "", coded("invalid", "CPU 上限を確認してください")
 	}
 	return strconv.FormatFloat(n, 'f', -1, 64), nil
+}
+
+func validCPULimitText(raw string) bool {
+	dot := false
+	digits := 0
+	frac := 0
+	for i := 0; i < len(raw); i++ {
+		c := raw[i]
+		if c == '.' {
+			if dot || digits == 0 {
+				return false
+			}
+			dot = true
+			continue
+		}
+		if c < '0' || c > '9' {
+			return false
+		}
+		if dot {
+			frac++
+		} else {
+			digits++
+		}
+	}
+	if digits == 0 {
+		return false
+	}
+	if dot && frac == 0 {
+		return false
+	}
+	return true
 }
 
 // NormalizeMemoryLimit accepts nil or an integer of at least 6 MiB.
@@ -214,6 +246,19 @@ func NormalizeVolumes(in []VolumeMount, runtime string) ([]VolumeMount, error) {
 		out = append(out, item)
 	}
 	return out, nil
+}
+
+// RequireVolumeServices rejects compose mounts whose service is not in the validated file.
+func RequireVolumeServices(volumes []VolumeMount, services map[string]struct{}) error {
+	for _, item := range volumes {
+		if item.Service == "" {
+			return coded("invalid", "Volume を付けるサービス名を確認してください")
+		}
+		if _, ok := services[item.Service]; !ok {
+			return coded("invalid", "Volume を付けるサービス名を確認してください")
+		}
+	}
+	return nil
 }
 
 // NormalizeEnvSecrets checks names and overlapping keys.

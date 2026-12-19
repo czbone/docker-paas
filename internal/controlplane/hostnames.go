@@ -17,13 +17,14 @@ func (s *Server) addApplicationHostname(w http.ResponseWriter, r *http.Request) 
 		s.writeErr(w, r, err, "/apps/"+id)
 		return
 	}
+	name := s.applicationAuditName(r, id)
 	change, err := s.backend.AddApplicationHostname(r.Context(), id, hostname)
 	if err != nil {
-		s.audit(r, "application.hostname.add", "application", id, hostname, "failed")
+		s.audit(r, "application.hostname.add", "application", id, name, "failed")
 		s.writeErr(w, r, err, "/apps/"+id)
 		return
 	}
-	s.audit(r, "application.hostname.add", "application", id, hostname, "succeeded")
+	s.audit(r, "application.hostname.add", "application", id, name, "succeeded")
 	if isForm(r) {
 		http.Redirect(w, r, "/apps/"+id, http.StatusSeeOther)
 		return
@@ -38,13 +39,14 @@ func (s *Server) addApplicationHostname(w http.ResponseWriter, r *http.Request) 
 func (s *Server) deleteApplicationHostname(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	hostname := pathHostname(r)
+	name := s.applicationAuditName(r, id)
 	change, err := s.backend.DeleteApplicationHostname(r.Context(), id, hostname)
 	if err != nil {
-		s.audit(r, "application.hostname.delete", "application", id, hostname, "failed")
+		s.audit(r, "application.hostname.delete", "application", id, name, "failed")
 		s.writeErr(w, r, err, "/apps/"+id)
 		return
 	}
-	s.audit(r, "application.hostname.delete", "application", id, hostname, "succeeded")
+	s.audit(r, "application.hostname.delete", "application", id, name, "succeeded")
 	if isForm(r) {
 		http.Redirect(w, r, "/apps/"+id, http.StatusSeeOther)
 		return
@@ -93,8 +95,11 @@ func (s *Server) addAdminHostname(w http.ResponseWriter, r *http.Request) {
 	}
 	hostnames, err := s.backend.AddAdminHostname(r.Context(), hostname)
 	if err != nil {
-		_ = restoreAdminRoutes(s.traefikDir, previous)
 		s.audit(r, "admin.hostname.add", "admin", "", hostname, "failed")
+		if recoverErr := s.recoverAdminHostnames(r.Context(), previous, current); recoverErr != nil {
+			s.writeErr(w, r, recoverErr, "/settings")
+			return
+		}
 		s.writeErr(w, r, err, "/settings")
 		return
 	}
@@ -137,8 +142,11 @@ func (s *Server) deleteAdminHostname(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.backend.DeleteAdminHostname(r.Context(), hostname); err != nil {
-		_ = restoreAdminRoutes(s.traefikDir, previous)
 		s.audit(r, "admin.hostname.delete", "admin", "", hostname, "failed")
+		if recoverErr := s.recoverAdminHostnames(r.Context(), previous, current); recoverErr != nil {
+			s.writeErr(w, r, recoverErr, "/settings")
+			return
+		}
 		s.writeErr(w, r, err, "/settings")
 		return
 	}
@@ -157,6 +165,43 @@ func (s *Server) SyncAdminRoutes(ctx context.Context) error {
 		return err
 	}
 	return writeAdminRoutes(s.traefikDir, s.uiURL, s.certResolver, hostnames)
+}
+
+func (s *Server) recoverAdminHostnames(ctx context.Context, previousFile []byte, previousList []string) error {
+	fileErr := restoreAdminRoutes(s.traefikDir, previousFile)
+	dbErr := s.restoreAdminHostnameList(ctx, previousList)
+	if fileErr != nil {
+		return fileErr
+	}
+	return dbErr
+}
+
+func (s *Server) restoreAdminHostnameList(ctx context.Context, previous []string) error {
+	current, err := s.backend.ListAdminHostnames(ctx)
+	if err != nil {
+		return err
+	}
+	want := map[string]bool{}
+	for _, hostname := range previous {
+		want[hostname] = true
+	}
+	have := map[string]bool{}
+	for _, hostname := range current {
+		have[hostname] = true
+		if !want[hostname] {
+			if err := s.backend.DeleteAdminHostname(ctx, hostname); err != nil {
+				return err
+			}
+		}
+	}
+	for _, hostname := range previous {
+		if !have[hostname] {
+			if _, err := s.backend.AddAdminHostname(ctx, hostname); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func readHostname(w http.ResponseWriter, r *http.Request) (string, error) {

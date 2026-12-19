@@ -121,6 +121,56 @@ func TestConfigVolumesAndRuntimeConfig(t *testing.T) {
 	}
 }
 
+func TestComposeConfigRejectsUnknownVolumeService(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	isolateApplications(t, s)
+	connectStandalone(t, s)
+
+	in := onLocal(t, s, sampleInput(randomPort()))
+	in.Name = "compose-volumes"
+	in.Runtime = "compose"
+	in.ComposePath = "compose.yaml"
+	in.PublishedService = "web"
+	in.Volumes = []validate.VolumeMount{{Name: "data", Path: "/data", Service: "web"}}
+	app, _, _, err := s.CreateApplication(ctx, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deployed := mustClaim(t, s)
+	if err := finishJob(t, s, deployed.ID, JobResult{
+		Status:      "succeeded",
+		ContainerID: "cid",
+		ImageRef:    "docker-paas/app-" + app.ID + "-web:x",
+		ImageRefs:   map[string]string{"web": "docker-paas/app-" + app.ID + "-web:x", "db": "docker-paas/app-" + app.ID + "-db:x"},
+		ComposeRuntime: map[string]jobspec.ComposeService{
+			"web": {Env: []string{"FROM_FILE=file"}},
+			"db":  {},
+		},
+		Logs: "up",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := s.UpdateConfig(ctx, app.ID, validate.ConfigInput{
+		Volumes: []validate.VolumeMount{{Name: "data", Path: "/data", Service: "missing"}},
+	}); err == nil {
+		t.Fatal("unknown compose service accepted")
+	} else if ve, ok := validate.AsError(err); !ok || ve.Code != "invalid" {
+		t.Fatalf("unknown service: %v", err)
+	}
+
+	change, err := s.UpdateConfig(ctx, app.ID, validate.ConfigInput{
+		Volumes: []validate.VolumeMount{{Name: "data", Path: "/data", Service: "db"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if change.Job == nil || change.Job.Type != "configure" {
+		t.Fatalf("accepted service %+v", change)
+	}
+}
+
 func TestRuntimeConfigRejectsQueuedJob(t *testing.T) {
 	s := openTestStore(t)
 	ctx := context.Background()

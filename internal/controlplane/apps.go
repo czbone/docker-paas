@@ -63,9 +63,10 @@ func (s *Server) getApplication(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) redeploy(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	name := s.applicationAuditName(r, id)
 	app, dep, job, err := s.backend.Redeploy(r.Context(), id)
 	if err != nil {
-		s.audit(r, "application.deploy", "application", id, "", "failed")
+		s.audit(r, "application.deploy", "application", id, name, "failed")
 		s.writeErr(w, r, err, "/apps/"+id)
 		return
 	}
@@ -79,9 +80,10 @@ func (s *Server) redeploy(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) rollback(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	name := s.applicationAuditName(r, id)
 	app, dep, job, err := s.backend.Rollback(r.Context(), id)
 	if err != nil {
-		s.audit(r, "application.rollback", "application", id, "", "failed")
+		s.audit(r, "application.rollback", "application", id, name, "failed")
 		s.writeErr(w, r, err, "/apps/"+id)
 		return
 	}
@@ -95,13 +97,14 @@ func (s *Server) rollback(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) stopApplication(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	name := s.applicationAuditName(r, id)
 	job, err := s.backend.StopApplication(r.Context(), id)
 	if err != nil {
-		s.audit(r, "application.stop", "application", id, "", "failed")
+		s.audit(r, "application.stop", "application", id, name, "failed")
 		s.writeErr(w, r, err, "/apps/"+id)
 		return
 	}
-	s.audit(r, "application.stop", "application", id, "", "succeeded")
+	s.audit(r, "application.stop", "application", id, name, "succeeded")
 	if isForm(r) {
 		http.Redirect(w, r, "/apps/"+id, http.StatusSeeOther)
 		return
@@ -111,13 +114,14 @@ func (s *Server) stopApplication(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) deleteApplication(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	name := s.applicationAuditName(r, id)
 	job, err := s.backend.DeleteApplication(r.Context(), id)
 	if err != nil {
-		s.audit(r, "application.delete", "application", id, "", "failed")
+		s.audit(r, "application.delete", "application", id, name, "failed")
 		s.writeErr(w, r, err, "/apps/"+id)
 		return
 	}
-	s.audit(r, "application.delete", "application", id, "", "succeeded")
+	s.audit(r, "application.delete", "application", id, name, "succeeded")
 	if isForm(r) {
 		http.Redirect(w, r, "/apps/"+id, http.StatusSeeOther)
 		return
