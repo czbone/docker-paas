@@ -9,7 +9,7 @@
 
 Linux サーバーへこのシステムを入れ、管理画面から公開 GitHub リポジトリを指定してコンテナを起動します。方式は Dockerfile の単一コンテナ、または Compose です。管理画面はホストの `8000` 番で待ちます。Traefik は `80` と `443` で待ちます。SSL ホスト名の規則は [ドメインとプロキシ](03-specifications/domain-and-proxy.md) です。上限、Volume、環境変数と Secret の規則は、それぞれの詳細仕様です。
 
-Redis、別の Container Registry、Swarm へのデプロイ、Organization / Project、非公開リポジトリ、Webhook、テンプレート、バックアップはこの段階に含めません。
+Redis、別の Container Registry、Swarm へのデプロイ、Organization / Project、非公開リポジトリ、Webhook、テンプレートはこの段階に含めません。バックアップの確定仕様は [バックアップと Restore](03-specifications/backup-and-restore.md) にありますが、実装はPhase 5で行います。
 
 ## サーバーへの導入
 

@@ -48,4 +48,4 @@
 
 ## この範囲に含めないもの
 
-Redis、Container Registry、Build Worker、追加 Environment の Traefik、DNS-01、ワイルドカード証明書、Swarm へのデプロイ、Swarm の Service、Stack、Node、Task の閲覧、1 つのアプリケーションの複数配置、Organization / Project、非公開リポジトリ、Webhook、テンプレート、バックアップ、メトリクス、障害通知、Network と Volume の汎用 CRUD、bind mount、ロール分割、mTLS、Health 異常時の自動 Rollback と外部検査。
+Redis、Container Registry、Build Worker、追加 Environment の Traefik、DNS-01、ワイルドカード証明書、Swarm へのデプロイ、Swarm の Service、Stack、Node、Task の閲覧、1 つのアプリケーションの複数配置、Organization / Project、非公開リポジトリ、Webhook、テンプレート、メトリクス、障害通知、Network と Volume の汎用 CRUD、bind mount、ロール分割、mTLS、Health 異常時の自動 Rollback と外部検査。

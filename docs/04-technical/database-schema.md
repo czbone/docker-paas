@@ -105,4 +105,4 @@ DROP TABLE application_hostnames;
 
 ## このスキーマがまだ持たないもの
 
-Registry のイメージ参照、Swarm の Node や Service の表、メトリクス、バックアップ。1 つのアプリケーションに複数の Deployment Target を持たせることはしません。利用者の証明書ファイル、DNS-01 の資格情報も持ちません。
+Registry のイメージ参照、Swarm の Node や Service の表、メトリクス、バックアップの実装表。バックアップ仕様は [バックアップと Restore](../03-specifications/backup-and-restore.md) にあります。1 つのアプリケーションに複数の Deployment Target を持たせることはしません。利用者の証明書ファイル、DNS-01 の資格情報も持ちません。

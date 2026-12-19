@@ -145,7 +145,11 @@
 - Network と Volume。汎用 CRUD は置きません。正本は [Network](../docs/03-specifications/networking.md) と [Volume](../docs/03-specifications/storage.md) です。
 - この切片に必要な拡張。Compose の追加方式、環境変数と Secret、監査ログ。正本は [Compose ランタイム](../docs/03-specifications/compose-runtime.md)、[環境変数と Secret](../docs/03-specifications/config-and-secrets.md)、[監査ログ](../docs/03-specifications/audit-log.md) です。
 
-ヘルスチェックの受動観測とログ末尾は、それより前の確定仕様のままです。メトリクスと障害通知、Backup と Restore、Application テンプレートは、まだ確定していません。
+ヘルスチェックの受動観測とログ末尾は、それより前の確定仕様のままです。メトリクスと障害通知、Application テンプレートは、まだ確定していません。
+
+Backup と Restore は [バックアップと Restore](../docs/03-specifications/backup-and-restore.md) に確定しました。
+
+CrowdSec とサーバー保護は [セキュリティ](../docs/02-architecture/security-architecture.md) に確定しました。Phase 5全体の確定範囲は [Phase 5 セキュリティとバックアップ](../docs/03-specifications/phase-5-operational-security.md) にまとめます。
 
 優先順は次のとおりです。
 
@@ -155,12 +159,14 @@
 4. ドメインとHTTPS
 5. メトリクスと障害通知
 6. BackupとRestore
-7. Applicationテンプレート
+7. CrowdSec
+8. Applicationテンプレート
 
 ### 作業
 
 - 確定した切片を、関連する確定仕様と実装の差分が無い状態まで実装する。
-- Backup/Restoreの対象、Volumeのホスト依存、復元時の影響、確認手順を仕様化する。
+- 確定した Backup/Restore仕様を、システムバックアップ、アプリディレクトリ、DBホットバックアップ、DBコールドバックアップ、個別Restoreへ実装する。
+- CrowdSec Agent、Traefik bouncer、SSHログ収集、ホストFirewall Bouncerを実装し、インストーラーへ組み込む。
 - テンプレートの入力、実行可能コマンド、Secret露出リスクを検証する。
 - メトリクスと障害通知の対象、保存、通知先を仕様化する。
 
@@ -176,7 +182,9 @@
 ### 完了条件
 
 - 各機能について、対象Runtime、失敗時の状態、セキュリティ要件が確定している。
-- ロールバック、復元、テンプレート実行は、事前確認と監査可能な操作記録を持つ。復元とテンプレートは、まだ確定していない。
+- ロールバック、復元、テンプレート実行は、事前確認と監査可能な操作記録を持つ。テンプレートは、まだ確定していない。
+- CrowdSecは、Traefik、SSH、ホストFirewall連携、ホワイトリスト、隔離解除の境界が確定している。
+- システムバックアップ、Applicationバックアップ、ホット/コールドバックアップ、個別Restoreの保存先・対象・失敗時状態が確定している。
 - 確定仕様外の機能を暗黙的に有効化しない。
 
 ## Phase 6：将来拡張

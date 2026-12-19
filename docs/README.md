@@ -34,6 +34,8 @@
 | [03-specifications/networking.md](03-specifications/networking.md) | `docker-paas` と Compose の内部ネットワーク |
 | [03-specifications/storage.md](03-specifications/storage.md) | named Volume の付け外しと明示削除 |
 | [03-specifications/config-and-secrets.md](03-specifications/config-and-secrets.md) | 環境変数と Secret |
+| [03-specifications/phase-5-operational-security.md](03-specifications/phase-5-operational-security.md) | Phase 5のセキュリティ、バックアップ、Restore確定範囲 |
+| [03-specifications/backup-and-restore.md](03-specifications/backup-and-restore.md) | Restic、S3、システム／アプリのバックアップ、個別 Restore |
 | [03-specifications/audit-log.md](03-specifications/audit-log.md) | 管理者の変更操作の記録 |
 | [03-specifications/user-and-permissions.md](03-specifications/user-and-permissions.md) | 初期管理者とセッション |
 

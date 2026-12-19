@@ -13,7 +13,7 @@ Job は PostgreSQL に保存します。Redis などの別キューは使いま�
 
 ## 排他
 
-同一アプリケーションに `queued` または `running` の Job があるあいだは、次のデプロイ、Rollback、停止、削除、SSL ホスト名の追加と削除、設定変更、そのアプリケーションに残る Volume の削除を 409 `job_active` で拒否します。失敗または成功のあとは、再デプロイ、Rollback、停止、ホスト名の追加と削除、設定変更を受け付けます。自動再試行はしません。`unhealthy` では Job を作りません。
+同一アプリケーションに `queued` または `running` の Job があるあいだは、次のデプロイ、Rollback、停止、削除、SSL ホスト名の追加と削除、設定変更、そのアプリケーションに残る Volume の削除、バックアップ、Restoreを 409 `job_active` で拒否します。失敗または成功のあとは、再デプロイ、Rollback、停止、ホスト名の追加と削除、設定変更、バックアップ、Restoreを受け付けます。自動再試行はしません。`unhealthy` では Job を作りません。
 
 アプリケーションは 1 つの Environment に紐づきます。他の Environment の未接続や実行方式の不一致は、対象 Environment のデプロイ、Rollback、停止を拒否しません。他の Environment の Agent は、その Job を取得しません。
 

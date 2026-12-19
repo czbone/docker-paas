@@ -1,7 +1,7 @@
 # 導入構成
 
 - ステータス: 確定
-- 更新日: 2026-12-18
+- 更新日: 2026-12-19
 
 サーバーへの導入と手元での起動手順は [stage-1-install-and-run.md](../stage-1-install-and-run.md) です。
 
@@ -22,6 +22,10 @@
 その後、`docker compose up -d --build` で PostgreSQL、Control Plane、Agent、管理 UI、Traefik を起動します。PostgreSQL のデータは named volume `postgres-data` です。ACME の状態は named volume の `acme.json` で、再実行でも上書きしません。管理 UI は `8000:8000`、Traefik は `80` と `443` で待ちます。これらは同じ Docker ネットワーク `docker-paas` に接続します。管理画面のホスト名用の Traefik ファイルは、Control Plane と Traefik が共有するディレクトリに置きます。
 
 `curl` 経由のインストーラは `https://github.com/czbone/docker-paas.git` の `main` を取得してビルドします。`DOCKER_PAAS_REPO` と `DOCKER_PAAS_REF` で取得先を変更できます。手元の `deploy/install.sh` から実行したときは、そのディレクトリのソースをビルドし、リモートは取得しません。
+
+Phase 5では、Docker ComposeにCrowdSec AgentとTraefik bouncerを追加できる構成を含める。インストーラーはホストのSSH認証ログを読み取り専用で接続し、ホストFirewall Bouncerまたは利用者が用意するFirewall連携を設定できる。
+
+Resticのバックアップコンテナまたはバックアップジョブは、ComposeまたはAgentの実行方式で配置する。バックアップ設定のS3認証情報とResticリポジトリパスワードは秘密情報として保存する。
 
 ## 手元
 

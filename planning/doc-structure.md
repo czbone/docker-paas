@@ -52,6 +52,7 @@ docker-paas/
 │   │   ├── domain-and-proxy.md
 │   │   ├── monitoring-and-logs.md
 │   │   ├── backup-and-restore.md
+│   │   ├── phase-5-operational-security.md
 │   │   └── user-and-permissions.md
 │   │
 │   ├── 04-technical/

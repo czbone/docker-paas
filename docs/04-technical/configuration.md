@@ -19,6 +19,8 @@
 | `ADMIN_UI_URL` | いいえ | Traefik が管理 UI へ渡す URL。Compose では `http://ui:8000` |
 | `CONFIG_KEY` | Secret を保存するとき | アプリケーションの Secret を暗号化する鍵。空のときは Secret の保存を拒否する |
 
+バックアップのS3設定、S3認証情報、Resticリポジトリパスワードは、環境変数ではなく管理画面から暗号化して保存する。画面、APIレスポンス、ログ、監査、Jobのpayloadへ値を出さない。
+
 Compose の PostgreSQL は、ユーザー `dockerpaas`、データベース `dockerpaas`、パスワード `POSTGRES_PASSWORD` です。
 
 ## Agent
