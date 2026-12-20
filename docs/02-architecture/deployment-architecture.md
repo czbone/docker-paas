@@ -29,7 +29,7 @@ Resticのバックアップコンテナまたはバックアップジョブは�
 
 ## 手元
 
-Docker と Compose プラグインがあるマシンでは、`deploy/env.example` を `.env` にコピーし、`deploy/compose.yaml` で起動できます。example のパスワードは開発用です。サーバーではインストーラが生成した秘密情報を使います。
+Docker と Compose プラグインがあるマシンでは、`.local-data/protection.json` を用意し、`deploy/env.example` を `.env` にコピーして、`deploy/compose.yaml` で起動できます。`.local-data` は手元の実行時データで、リポジトリには含めません。example のパスワードは開発用です。サーバーではインストーラが生成した秘密情報を使います。
 
 ## プロセスの設定
 

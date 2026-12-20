@@ -7,5 +7,6 @@ bin
 *.exe
 .env
 deploy/.env
+.local-data/
 **/.DS_Store
 *.local

@@ -44,11 +44,13 @@ sudo bash deploy/install.sh
 Docker と Compose プラグインがあるマシンでは、インストーラを使わずに起動できます。
 
 ```bash
+mkdir -p .local-data
+test -f .local-data/protection.json || printf '%s\n' '{"http_https":"unknown","ssh":"unknown","firewall":"unknown","detail":""}' > .local-data/protection.json
 cp deploy/env.example .env
 docker compose -f deploy/compose.yaml --env-file .env up --build
 ```
 
-`deploy/env.example` のパスワードは開発用です。サーバーでは `deploy/install.sh` が生成した秘密情報を使います。
+`.local-data` は手元の実行時データで、リポジトリには含めません。`protection.json` が無いと、Compose の bind mount がディレクトリを作ります。`deploy/env.example` のパスワードは開発用です。サーバーでは `deploy/install.sh` が生成した秘密情報を使います。
 
 管理画面の既定の入口は `http://127.0.0.1:8000` です。`ACME_EMAIL` が空のときは、Traefik は証明書を請求しません。
 
