@@ -90,6 +90,9 @@ func (stubBackend) Heartbeat(context.Context, string, store.EngineReport) error 
 func (stubBackend) ClaimJob(context.Context, string) (store.Job, error) {
 	return store.Job{}, store.ErrNoJob
 }
+func (stubBackend) GetJob(context.Context, string) (store.Job, error) {
+	return store.Job{}, store.ErrNotFound
+}
 func (stubBackend) FinishJob(context.Context, string, string, store.JobResult) error { return nil }
 func (stubBackend) UpdateConfig(context.Context, string, validate.ConfigInput) (store.ConfigChange, error) {
 	return store.ConfigChange{}, store.ErrNotFound
@@ -106,6 +109,48 @@ func (stubBackend) RecordAudit(context.Context, string, string, string, string, 
 }
 func (stubBackend) RuntimeConfig(context.Context, string, string) (store.RuntimeConfig, error) {
 	return store.RuntimeConfig{}, store.ErrNotFound
+}
+func (stubBackend) GetBackupDestination(context.Context) (store.BackupDestination, error) {
+	return store.BackupDestination{}, nil
+}
+func (stubBackend) SaveBackupDestinationDraft(context.Context, validate.DestinationInput) error {
+	return nil
+}
+func (stubBackend) PendingBackupSecrets(context.Context) (validate.DestinationInput, error) {
+	return validate.DestinationInput{}, store.ErrNotFound
+}
+func (stubBackend) ConfirmBackupDestination(context.Context) (store.BackupDestination, error) {
+	return store.BackupDestination{}, store.ErrNotFound
+}
+func (stubBackend) GetBackupSettings(context.Context, string) (store.BackupSettings, error) {
+	return store.BackupSettings{}, store.ErrNotFound
+}
+func (stubBackend) SaveBackupSettings(context.Context, string, validate.BackupSettingsInput) (store.BackupSettings, error) {
+	return store.BackupSettings{}, store.ErrNotFound
+}
+func (stubBackend) StartSystemBackup(context.Context) (store.Job, error) {
+	return store.Job{}, store.ErrBackupNotReady
+}
+func (stubBackend) StartApplicationBackup(context.Context, string) (store.Job, error) {
+	return store.Job{}, store.ErrNotFound
+}
+func (stubBackend) ListBackupSnapshots(context.Context, string) ([]store.BackupSnapshot, error) {
+	return []store.BackupSnapshot{}, nil
+}
+func (stubBackend) PreviewRestore(context.Context, string, validate.RestoreInput) (store.RestorePreview, error) {
+	return store.RestorePreview{}, store.ErrNotFound
+}
+func (stubBackend) StartRestore(context.Context, string, validate.RestoreInput) (store.Job, error) {
+	return store.Job{}, store.ErrNotFound
+}
+func (stubBackend) BackupConfig(context.Context, string, string) (store.BackupConfig, error) {
+	return store.BackupConfig{}, store.ErrNotFound
+}
+func (stubBackend) GetProtectionStatus(context.Context) (store.ProtectionStatus, error) {
+	return store.ProtectionStatus{HTTPHTTPS: "unknown", SSH: "unknown", Firewall: "unknown"}, nil
+}
+func (stubBackend) SaveProtectionStatus(context.Context, store.ProtectionStatus) error {
+	return nil
 }
 
 func TestLoginForm(t *testing.T) {

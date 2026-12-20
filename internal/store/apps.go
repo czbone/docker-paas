@@ -536,6 +536,11 @@ func (s *Store) ClaimJob(ctx context.Context, environmentID string) (Job, error)
 		WITH next AS (
 			SELECT id FROM jobs
 			WHERE status = 'queued' AND environment_id = $1
+			  AND NOT (
+				type = 'restore' AND EXISTS (
+					SELECT 1 FROM restore_runs r WHERE r.job_id = jobs.id AND r.phase = 'pre_backup'
+				)
+			  )
 			ORDER BY created_at
 			FOR UPDATE SKIP LOCKED
 			LIMIT 1
@@ -604,11 +609,15 @@ func (s *Store) FinishJob(ctx context.Context, environmentID, jobID string, res 
 	res.Error = tail(res.Error, 4000)
 	res.Logs = tail(res.Logs, 16000)
 	resultJSON, err := json.Marshal(map[string]any{
-		"container_id":    res.ContainerID,
-		"image_ref":       res.ImageRef,
-		"logs":            res.Logs,
-		"image_refs":      res.ImageRefs,
-		"compose_runtime": res.ComposeRuntime,
+		"container_id":       res.ContainerID,
+		"image_ref":          res.ImageRef,
+		"logs":               res.Logs,
+		"image_refs":         res.ImageRefs,
+		"compose_runtime":    res.ComposeRuntime,
+		"restic_snapshot_id": res.ResticSnapshotID,
+		"warnings":           res.Warnings,
+		"restore_phase":      res.RestorePhase,
+		"units":              res.Units,
 	})
 	if err != nil {
 		return err
@@ -735,6 +744,10 @@ func (s *Store) FinishJob(ctx context.Context, environmentID, jobID string, res 
 				_, err = tx.Exec(ctx, `DELETE FROM application_volumes WHERE id=$1`, body.VolumeID)
 			}
 		}
+	case "backup":
+		err = s.finishBackup(ctx, tx, jobID, payload, res)
+	case "restore":
+		err = s.finishRestore(ctx, tx, jobID, app, payload, res)
 	}
 	if err != nil {
 		return err
@@ -794,7 +807,27 @@ func (s *Store) reap(ctx context.Context, tx pgx.Tx) error {
 	if _, err := tx.Exec(ctx, `
 		UPDATE jobs
 		SET status='failed', error='処理が時間内に完了しませんでした', finished_at=now()
-		WHERE status='running' AND started_at < now() - interval '30 minutes'
+		WHERE status='running'
+		  AND (
+			(type NOT IN ('backup', 'restore') AND started_at < now() - interval '30 minutes')
+			OR (type IN ('backup', 'restore') AND started_at < now() - interval '120 minutes')
+		  )
+	`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE backup_snapshots
+		SET status='failed', error='処理が時間内に完了しませんでした', finished_at=now()
+		WHERE status <> 'succeeded' AND finished_at IS NULL
+		  AND job_id IN (SELECT id FROM jobs WHERE status='failed' AND error='処理が時間内に完了しませんでした')
+	`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE restore_runs
+		SET phase='failed', error='処理が時間内に完了しませんでした', finished_at=now()
+		WHERE phase IN ('pre_backup', 'restoring')
+		  AND job_id IN (SELECT id FROM jobs WHERE status='failed' AND error='処理が時間内に完了しませんでした')
 	`); err != nil {
 		return err
 	}
@@ -930,6 +963,11 @@ func (s *Store) rollbackImage(ctx context.Context, appID, current string) (strin
 		return "", nil
 	}
 	return image, err
+}
+
+// GetJob returns one job by ID.
+func (s *Store) GetJob(ctx context.Context, jobID string) (Job, error) {
+	return s.getJob(ctx, jobID)
 }
 
 func (s *Store) getJob(ctx context.Context, jobID string) (Job, error) {

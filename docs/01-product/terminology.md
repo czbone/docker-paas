@@ -1,7 +1,7 @@
 # 用語
 
 - ステータス: 確定
-- 更新日: 2026-12-18
+- 更新日: 2026-12-20
 
 | 用語 | 意味 |
 |---|---|
@@ -19,7 +19,9 @@
 | Application | 利用者が登録したリポジトリとポート、および Desired State と Observed State |
 | 方式 | アプリケーションの起動方法。`dockerfile` または `compose`。作成時に選び、その後は変えない |
 | Deployment | 1 回のデプロイ要求と、その結果 |
-| Job | Agent が取得して実行する非同期処理。`deploy`、`rollback`、`stop`、`delete`、`publish`、`configure`、`volume_delete` |
+| Job | Agent が取得して実行する非同期処理。`deploy`、`rollback`、`stop`、`delete`、`publish`、`configure`、`volume_delete`、`backup`、`restore` |
+| バックアップ保存先 | S3 互換ストレージ。Restic のリポジトリとして使う |
+| Restore | ログインした管理者が、同一 Environment のスナップショットから設定、ディレクトリ、Database を戻す操作 |
 | 配信 URL | アプリケーションへ到達する URL のリスト。既定は HTTP のホストとホストポート。SSL 用のホスト名は後から追加する |
 | Traefik | インストール先で 80 と 443 を待ち、保存したホスト名の証明書とルートを扱うプロセス |
 | Desired State | 利用者が要求した状態。`running` または `stopped` |

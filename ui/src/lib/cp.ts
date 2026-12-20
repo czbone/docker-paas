@@ -289,7 +289,58 @@ export function jobLabel(value: string): string {
       return "設定変更";
     case "volume_delete":
       return "Volume 削除";
+    case "backup":
+      return "バックアップ";
+    case "restore":
+      return "Restore";
     default:
       return value;
   }
+}
+
+export interface BackupDestination {
+  endpoint: string;
+  bucket: string;
+  prefix: string;
+  region: string;
+  configured: boolean;
+  verified_at?: string | null;
+}
+
+export interface BackupSettings {
+  directories: string[];
+  directory_mode: string;
+  database_enabled: boolean;
+  database_service: string;
+  database_kind: string;
+  database_mode: string;
+  database_data_path: string;
+  custom_executable: string;
+  custom_args: string[];
+  custom_output: string;
+  custom_timeout_sec?: number | null;
+  stop_scope: string;
+}
+
+export interface BackupSnapshot {
+  id: string;
+  kind: string;
+  application_id?: string;
+  application_name: string;
+  mode: string;
+  destination: string;
+  restic_snapshot_id: string;
+  status: string;
+  warnings: string[];
+  units: string[];
+  error?: string;
+  started_at: string;
+  finished_at?: string | null;
+}
+
+export interface ProtectionStatus {
+  http_https: string;
+  ssh: string;
+  firewall: string;
+  detail: string;
 }

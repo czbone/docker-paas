@@ -49,7 +49,8 @@ postgres=$(read_secret "${tmp}/data/secrets/postgres_password")
 agent=$(read_secret "${tmp}/data/secrets/agent_token")
 admin=$(read_secret "${tmp}/data/secrets/admin_password")
 config=$(read_secret "${tmp}/data/secrets/config_key")
-[[ -n "$postgres" && -n "$agent" && -n "$admin" && -n "$config" ]] || fail "empty secret"
+bouncer=$(read_secret "${tmp}/data/secrets/crowdsec_bouncer_key")
+[[ -n "$postgres" && -n "$agent" && -n "$admin" && -n "$config" && -n "$bouncer" ]] || fail "empty secret"
 if [[ "$(uname -s)" == "Linux" ]]; then
   [[ "$(file_mode "${tmp}/data")" == "700" ]] || fail "data mode"
   [[ "$(file_mode "${tmp}/data/secrets")" == "700" ]] || fail "secrets mode"
@@ -66,6 +67,8 @@ fi
 [[ "$(read_secret "${tmp}/data/secrets/agent_token")" == "$agent" ]] || fail "token overwritten"
 [[ "$(read_secret "${tmp}/data/secrets/admin_password")" == "$admin" ]] || fail "admin overwritten"
 [[ "$(read_secret "${tmp}/data/secrets/config_key")" == "$config" ]] || fail "config key overwritten"
+[[ "$(read_secret "${tmp}/data/secrets/crowdsec_bouncer_key")" == "$bouncer" ]] || fail "bouncer overwritten"
+[[ -f "${tmp}/data/protection.json" ]] || fail "protection status missing"
 
 : > "${tmp}/data/secrets/agent_token"
 prepare_secrets "${tmp}/data"

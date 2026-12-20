@@ -14,6 +14,8 @@ import {
   loadJSON,
   observedLabel,
   type ApplicationDetail,
+  type BackupSettings,
+  type BackupSnapshot,
   type Environment,
   type User,
 } from "../../lib/cp";
@@ -52,6 +54,11 @@ const volumeLines = volumes.map((item) => item.service ? `${item.name}:${item.pa
 const envLines = envVars.map((item) => `${item.name}=${item.value}`).join("\n");
 const secretLines = secretNames.map((name) => `${name}=`).join("\n");
 const volumeDeleteAllowed = stopAllowed && app?.desired_state === "stopped" && app.observed_status !== "running" && !active;
+const backupSettings = app ? await loadJSON<BackupSettings>(`/api/v1/applications/${encodeURIComponent(id)}/backup-settings`, Astro.request) : { status: 404, data: null };
+const snapshotsListed = app ? await loadJSON<BackupSnapshot[]>(`/api/v1/applications/${encodeURIComponent(id)}/snapshots`, Astro.request) : { status: 404, data: null };
+const backup = backupSettings.data;
+const snapshots = snapshotsListed.data ?? [];
+const directoryLines = (backup?.directories ?? []).join("\n");
 ---
 
 <Base title={app?.name ?? "アプリケーション"} email={me.data.email} refresh={active}>
@@ -192,6 +199,124 @@ const volumeDeleteAllowed = stopAllowed && app?.desired_state === "stopped" && a
           </form>
         </section>
       )}
+
+      <section class="panel">
+        <h2>バックアップと Restore</h2>
+        <p class="meta">ディレクトリはコンテナ内の絶対パスです。bind mount とホストパスは使えません。Restore は同一 Environment だけです。</p>
+        <form method="post" action={`/api/v1/applications/${app.id}/backup-settings`}>
+          <div class="form-grid">
+            <label class="wide">
+              ディレクトリ
+              <textarea name="directories" disabled={active}>{directoryLines}</textarea>
+            </label>
+            <label>
+              ディレクトリ方式
+              <select name="directory_mode" disabled={active}>
+                <option value="hot" selected={backup?.directory_mode !== "cold"}>ホット</option>
+                <option value="cold" selected={backup?.directory_mode === "cold"}>コールド</option>
+              </select>
+            </label>
+            <label>
+              Database
+              <select name="database_enabled" disabled={active}>
+                <option value="false" selected={!backup?.database_enabled}>なし</option>
+                <option value="true" selected={backup?.database_enabled}>あり</option>
+              </select>
+            </label>
+            <label>
+              Database サービス
+              <input name="database_service" value={backup?.database_service ?? ""} disabled={active} />
+            </label>
+            <label>
+              Database 種別
+              <select name="database_kind" disabled={active}>
+                <option value="">未設定</option>
+                <option value="postgres" selected={backup?.database_kind === "postgres"}>PostgreSQL</option>
+                <option value="mysql" selected={backup?.database_kind === "mysql"}>MySQL</option>
+                <option value="mariadb" selected={backup?.database_kind === "mariadb"}>MariaDB</option>
+                <option value="custom" selected={backup?.database_kind === "custom"}>カスタム</option>
+              </select>
+            </label>
+            <label>
+              Database 方式
+              <select name="database_mode" disabled={active}>
+                <option value="hot" selected={backup?.database_mode !== "cold"}>ホット</option>
+                <option value="cold" selected={backup?.database_mode === "cold"}>コールド</option>
+              </select>
+            </label>
+            <label>
+              Database データパス
+              <input name="database_data_path" value={backup?.database_data_path ?? ""} disabled={active} />
+            </label>
+            <label>
+              停止範囲
+              <select name="stop_scope" disabled={active}>
+                <option value="application" selected={backup?.stop_scope !== "service"}>アプリケーション全体</option>
+                <option value="service" selected={backup?.stop_scope === "service"}>対象サービス</option>
+              </select>
+            </label>
+            <label>
+              カスタム実行ファイル
+              <input name="custom_executable" value={backup?.custom_executable ?? ""} disabled={active} />
+            </label>
+            <label class="wide">
+              カスタム引数
+              <textarea name="custom_args" disabled={active}>{(backup?.custom_args ?? []).join("\n")}</textarea>
+            </label>
+            <label>
+              カスタム出力先
+              <input name="custom_output" value={backup?.custom_output ?? ""} disabled={active} />
+            </label>
+            <label>
+              カスタムタイムアウト秒
+              <input name="custom_timeout_sec" type="number" min="1" max="3600" value={backup?.custom_timeout_sec ?? ""} disabled={active} />
+            </label>
+          </div>
+          <div class="actions">
+            <button type="submit" disabled={active}>バックアップ設定を保存</button>
+          </div>
+        </form>
+        <form method="post" action={`/api/v1/applications/${app.id}/backups`}>
+          <div class="actions">
+            <button type="submit" disabled={active}>今すぐバックアップ</button>
+          </div>
+        </form>
+        {snapshots.length === 0 ? (
+          <p class="meta">スナップショットはまだありません。</p>
+        ) : (
+          snapshots.map((item) => (
+            <div class="panel">
+              <p>{item.started_at} / {item.mode} / {item.status} / {item.restic_snapshot_id || item.id}</p>
+              {item.warnings?.length ? <p class="meta">{item.warnings.join(" ")}</p> : null}
+              {item.error ? <p class="callout bad">{item.error}</p> : null}
+              {item.status === "succeeded" ? (
+                <form method="post" action={`/api/v1/applications/${app.id}/restores`}>
+                  <input type="hidden" name="snapshot_id" value={item.id} />
+                  <p>対象 Environment: {env?.name || app.environment_id}</p>
+                  <p>対象 Application: {app.name}</p>
+                  <p>named Volume: {(item.units ?? []).filter((unit) => unit.startsWith("volume:")).map((unit) => unit.slice(7)).join(", ") || "なし"}</p>
+                  <p>Database: {(item.units ?? []).includes("database_logical") || (item.units ?? []).includes("database_cold") ? ((item.units ?? []).includes("database_cold") ? "コールドデータ" : "論理バックアップ") : "なし"}</p>
+                  <p>再起動方針: 復元前に稼働中なら再起動し、停止中なら停止のままにします。</p>
+                  <p class="meta">上書きする項目を選びます。スナップショットに無い項目は選べません。復元前バックアップに失敗すると Restore は始まりません。</p>
+                  {(item.units ?? []).map((unit) => (
+                    <label>
+                      <input type="checkbox" name="units" value={unit} />
+                      上書き: {unit}
+                    </label>
+                  ))}
+                  <label>
+                    <input type="checkbox" name="confirm" value="true" required />
+                    対象 Environment、Application、Volume、Database、上書き範囲、再起動方針を確認しました
+                  </label>
+                  <div class="actions">
+                    <button type="submit" disabled={active}>Restore を開始</button>
+                  </div>
+                </form>
+              ) : null}
+            </div>
+          ))
+        )}
+      </section>
 
       <section class="panel">
         <h2>ログ</h2>

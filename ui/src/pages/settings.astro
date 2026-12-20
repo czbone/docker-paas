@@ -1,6 +1,6 @@
 ---
 import Base from "../layouts/Base.astro";
-import { errorMessage, loadJSON, type Hostnames, type User } from "../lib/cp";
+import { errorMessage, loadJSON, type BackupDestination, type BackupSnapshot, type Hostnames, type ProtectionStatus, type User } from "../lib/cp";
 
 const me = await loadJSON<User>("/api/v1/me", Astro.request);
 if (me.status === 401 || !me.data) {
@@ -8,6 +8,12 @@ if (me.status === 401 || !me.data) {
 }
 const listed = await loadJSON<Hostnames>("/api/v1/admin-hostnames", Astro.request);
 const hostnames = listed.data?.hostnames ?? [];
+const destination = await loadJSON<BackupDestination>("/api/v1/backup-destination", Astro.request);
+const backups = await loadJSON<BackupSnapshot[]>("/api/v1/backups", Astro.request);
+const protection = await loadJSON<ProtectionStatus>("/api/v1/protection", Astro.request);
+const dest = destination.data;
+const snapshots = backups.data ?? [];
+const guard = protection.data;
 const message = errorMessage(Astro.url.searchParams.get("error"));
 ---
 
@@ -45,5 +51,70 @@ const message = errorMessage(Astro.url.searchParams.get("error"));
         <button type="submit">追加</button>
       </div>
     </form>
+  </section>
+  <section class="panel">
+    <h2>サーバー保護</h2>
+    <p class="meta">CrowdSec とホストファイアウォールの状態です。無効でも管理画面は使えます。</p>
+    <p>HTTP/HTTPS: {guard?.http_https || "unknown"}</p>
+    <p>SSH: {guard?.ssh || "unknown"}</p>
+    <p>ホストファイアウォール: {guard?.firewall || "unknown"}</p>
+    {guard?.detail && <p class="meta">{guard.detail}</p>}
+  </section>
+  <section class="panel">
+    <h2>バックアップ保存先</h2>
+    <p class="meta">S3 互換ストレージだけを使います。認証情報と Restic パスワードは再表示しません。接続テストに成功したときだけ確定します。</p>
+    {dest?.configured ? (
+      <p>確定済み: {dest.endpoint} / {dest.bucket}{dest.prefix ? ` / ${dest.prefix}` : ""} / {dest.region}</p>
+    ) : (
+      <p class="meta">保存先はまだ確定していません。</p>
+    )}
+    <form method="post" action="/api/v1/backup-destination">
+      <div class="form-grid">
+        <label>エンドポイント<input name="endpoint" required placeholder="https://s3.example.com" value={dest?.endpoint ?? ""} /></label>
+        <label>バケット<input name="bucket" required value={dest?.bucket ?? ""} /></label>
+        <label>プレフィックス<input name="prefix" value={dest?.prefix ?? ""} /></label>
+        <label>リージョン<input name="region" placeholder="us-east-1" value={dest?.region ?? ""} /></label>
+        <label>Access Key<input name="access_key" type="password" autocomplete="off" /></label>
+        <label>Secret Key<input name="secret_key" type="password" autocomplete="off" /></label>
+        <label>Restic パスワード<input name="restic_password" type="password" autocomplete="off" /></label>
+      </div>
+      <div class="actions">
+        <button type="submit">下書きを保存</button>
+      </div>
+    </form>
+    <form method="post" action="/api/v1/backup-destination/test">
+      <div class="actions">
+        <button type="submit">接続テストして確定</button>
+      </div>
+    </form>
+    <form method="post" action="/api/v1/system-backups">
+      <div class="actions">
+        <button type="submit" disabled={!dest?.configured}>システムバックアップを実行</button>
+      </div>
+    </form>
+  </section>
+  <section class="panel">
+    <h2>バックアップ結果</h2>
+    {snapshots.length === 0 ? (
+      <p class="meta">バックアップはまだありません。</p>
+    ) : (
+      <table>
+        <thead>
+          <tr><th>対象</th><th>方式</th><th>状態</th><th>開始</th><th>保存先</th><th>警告</th></tr>
+        </thead>
+        <tbody>
+          {snapshots.map((item) => (
+            <tr>
+              <td>{item.application_name || item.kind}</td>
+              <td>{item.mode}</td>
+              <td>{item.status}</td>
+              <td>{item.started_at}</td>
+              <td>{item.destination}</td>
+              <td>{item.warnings?.join(" ") || item.error || "—"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    )}
   </section>
 </Base>

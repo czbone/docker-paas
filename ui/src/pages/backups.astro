@@ -1,0 +1,42 @@
+---
+import Base from "../layouts/Base.astro";
+import { loadJSON, type BackupSnapshot, type User } from "../lib/cp";
+
+const me = await loadJSON<User>("/api/v1/me", Astro.request);
+if (me.status === 401 || !me.data) {
+  return Astro.redirect("/login");
+}
+const listed = await loadJSON<BackupSnapshot[]>("/api/v1/backups", Astro.request);
+const snapshots = listed.data ?? [];
+---
+
+<Base title="バックアップ" email={me.data.email}>
+  <div class="page-head">
+    <div>
+      <h1>バックアップ</h1>
+      <p class="lede">システムと Application のバックアップ結果です。失敗もここに残ります。</p>
+    </div>
+  </div>
+  <section class="panel">
+    {snapshots.length === 0 ? (
+      <p class="meta">バックアップはまだありません。</p>
+    ) : (
+      <table>
+        <thead>
+          <tr><th>対象</th><th>方式</th><th>状態</th><th>開始</th><th>警告</th></tr>
+        </thead>
+        <tbody>
+          {snapshots.map((item) => (
+            <tr>
+              <td>{item.application_name || item.kind}</td>
+              <td>{item.mode}</td>
+              <td>{item.status}</td>
+              <td>{item.started_at}</td>
+              <td>{item.warnings?.join(" ") || item.error || "—"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    )}
+  </section>
+</Base>

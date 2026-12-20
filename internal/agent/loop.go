@@ -15,7 +15,10 @@ import (
 
 	"docker-paas/internal/jobspec"
 	"docker-paas/internal/runtime"
+	"docker-paas/internal/store"
 )
+
+type storeBackupConfig = store.BackupConfig
 
 type controlClient struct {
 	base  string
@@ -94,6 +97,22 @@ func (c *controlClient) Claim(ctx context.Context) (*remoteJob, error) {
 	return &job, nil
 }
 
+func (c *controlClient) BackupConfig(ctx context.Context, jobID string) (storeBackupConfig, error) {
+	resp, err := c.do(ctx, http.MethodGet, "/api/v1/agent/jobs/"+url.PathEscape(jobID)+"/backup-config", nil)
+	if err != nil {
+		return storeBackupConfig{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return storeBackupConfig{}, responseError(resp)
+	}
+	var cfg storeBackupConfig
+	if err := json.NewDecoder(resp.Body).Decode(&cfg); err != nil {
+		return storeBackupConfig{}, err
+	}
+	return cfg, nil
+}
+
 func (c *controlClient) RuntimeConfig(ctx context.Context, jobID string) (RuntimeConfig, error) {
 	resp, err := c.do(ctx, http.MethodGet, "/api/v1/agent/jobs/"+url.PathEscape(jobID)+"/runtime-config", nil)
 	if err != nil {
@@ -124,6 +143,21 @@ func (c *controlClient) Result(ctx context.Context, jobID string, result Result)
 	}
 	if len(result.ComposeRuntime) > 0 {
 		body["compose_runtime"] = result.ComposeRuntime
+	}
+	if result.ResticSnapshotID != "" {
+		body["restic_snapshot_id"] = result.ResticSnapshotID
+	}
+	if len(result.Warnings) > 0 {
+		body["warnings"] = result.Warnings
+	}
+	if result.RestorePhase != "" {
+		body["restore_phase"] = result.RestorePhase
+	}
+	if len(result.Units) > 0 {
+		body["units"] = result.Units
+	}
+	if len(result.SnapshotPayload) > 0 {
+		body["snapshot_payload"] = json.RawMessage(result.SnapshotPayload)
 	}
 	return c.post(ctx, "/api/v1/agent/jobs/"+url.PathEscape(jobID)+"/result", body, http.StatusNoContent)
 }
@@ -171,6 +205,7 @@ type engineClient interface {
 type Agent struct {
 	client *controlClient
 	docker engineClient
+	engine *Docker
 	runner *Runner
 }
 
@@ -180,6 +215,7 @@ func New(controlURL, token, socket, workDir string) *Agent {
 	return &Agent{
 		client: newControlClient(controlURL, token),
 		docker: docker,
+		engine: docker,
 		runner: &Runner{Engine: docker, WorkDir: workDir},
 	}
 }
@@ -290,11 +326,15 @@ func (a *Agent) refuseChange(ctx context.Context) (Result, bool) {
 }
 
 func (a *Agent) execute(ctx context.Context, job *remoteJob) {
-	jobCtx, cancel := context.WithTimeout(ctx, jobTimeout)
+	timeout := jobTimeout
+	if job.Type == "backup" || job.Type == "restore" {
+		timeout = backupTimeout
+	}
+	jobCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	result := Result{Status: "failed", Error: "未対応のジョブです"}
 	switch job.Type {
-	case "deploy", "rollback", "stop", "delete", "publish", "configure", "volume_delete":
+	case "deploy", "rollback", "stop", "delete", "publish", "configure", "volume_delete", "backup", "restore":
 		if refused, blocked := a.refuseChange(jobCtx); blocked {
 			result = refused
 			break
@@ -353,6 +393,20 @@ func (a *Agent) execute(ctx context.Context, job *remoteJob) {
 				result = failedResult("ジョブの内容を読めませんでした", "")
 			} else {
 				result = a.runner.DeleteVolume(jobCtx, payload)
+			}
+		case "backup":
+			var payload jobspec.Backup
+			if err := json.Unmarshal(job.Payload, &payload); err != nil {
+				result = failedResult("ジョブの内容を読めませんでした", "")
+			} else {
+				result = a.Backup(jobCtx, job.ID, payload)
+			}
+		case "restore":
+			var payload jobspec.Restore
+			if err := json.Unmarshal(job.Payload, &payload); err != nil {
+				result = failedResult("ジョブの内容を読めませんでした", "")
+			} else {
+				result = a.Restore(jobCtx, job.ID, payload)
 			}
 		default:
 			var payload jobspec.Stop

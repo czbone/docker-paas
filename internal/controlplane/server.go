@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"docker-paas/internal/backup"
 	"docker-paas/internal/store"
 	"docker-paas/internal/validate"
 )
@@ -52,9 +53,24 @@ type Backend interface {
 	ListAuditLogs(ctx context.Context) ([]store.AuditLog, error)
 	RecordAudit(ctx context.Context, action, targetType, targetID, targetName, result string) error
 	RuntimeConfig(ctx context.Context, environmentID, jobID string) (store.RuntimeConfig, error)
+	GetBackupDestination(ctx context.Context) (store.BackupDestination, error)
+	SaveBackupDestinationDraft(ctx context.Context, in validate.DestinationInput) error
+	PendingBackupSecrets(ctx context.Context) (validate.DestinationInput, error)
+	ConfirmBackupDestination(ctx context.Context) (store.BackupDestination, error)
+	GetBackupSettings(ctx context.Context, appID string) (store.BackupSettings, error)
+	SaveBackupSettings(ctx context.Context, appID string, in validate.BackupSettingsInput) (store.BackupSettings, error)
+	StartSystemBackup(ctx context.Context) (store.Job, error)
+	StartApplicationBackup(ctx context.Context, appID string) (store.Job, error)
+	ListBackupSnapshots(ctx context.Context, appID string) ([]store.BackupSnapshot, error)
+	PreviewRestore(ctx context.Context, appID string, in validate.RestoreInput) (store.RestorePreview, error)
+	StartRestore(ctx context.Context, appID string, in validate.RestoreInput) (store.Job, error)
+	BackupConfig(ctx context.Context, environmentID, jobID string) (store.BackupConfig, error)
+	GetProtectionStatus(ctx context.Context) (store.ProtectionStatus, error)
+	SaveProtectionStatus(ctx context.Context, item store.ProtectionStatus) error
 	Hello(ctx context.Context, environmentID string, rep store.EngineReport) (store.Environment, error)
 	Heartbeat(ctx context.Context, environmentID string, rep store.EngineReport) error
 	ClaimJob(ctx context.Context, environmentID string) (store.Job, error)
+	GetJob(ctx context.Context, id string) (store.Job, error)
 	FinishJob(ctx context.Context, environmentID, id string, res store.JobResult) error
 	AuthenticateAgent(ctx context.Context, rawToken string) (store.AgentAuth, error)
 	EnsureLocalAgent(ctx context.Context, installToken string) (store.AgentAuth, error)
@@ -63,16 +79,30 @@ type Backend interface {
 
 // Server is the control plane HTTP API.
 type Server struct {
-	backend      Backend
-	agentToken   string
-	traefikDir   string
-	certResolver string
-	uiURL        string
+	backend        Backend
+	agentToken     string
+	traefikDir     string
+	certResolver   string
+	uiURL          string
+	tester         backup.Tester
+	protectionPath string
 }
 
 // New returns an API server.
 func New(backend Backend, agentToken string) *Server {
-	return &Server{backend: backend, agentToken: agentToken, uiURL: "http://ui:8000"}
+	return &Server{backend: backend, agentToken: agentToken, uiURL: "http://ui:8000", tester: backup.S3Tester{}}
+}
+
+// SetBackupTester replaces the destination connection tester.
+func (s *Server) SetBackupTester(tester backup.Tester) {
+	if tester != nil {
+		s.tester = tester
+	}
+}
+
+// SetProtectionPath records the CrowdSec status file.
+func (s *Server) SetProtectionPath(path string) {
+	s.protectionPath = path
 }
 
 // SetProxy configures Traefik file updates for management hostnames.
@@ -120,10 +150,25 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/admin-hostnames/{hostname}", s.requireUser(s.deleteAdminHostname))
 	mux.HandleFunc("POST /api/v1/admin-hostnames/{hostname}/delete", s.requireUser(s.deleteAdminHostname))
 	mux.HandleFunc("GET /api/v1/deployments/{id}", s.requireUser(s.getDeployment))
+	mux.HandleFunc("GET /api/v1/backup-destination", s.requireUser(s.getBackupDestination))
+	mux.HandleFunc("PUT /api/v1/backup-destination", s.requireUser(s.putBackupDestination))
+	mux.HandleFunc("POST /api/v1/backup-destination", s.requireUser(s.putBackupDestination))
+	mux.HandleFunc("POST /api/v1/backup-destination/test", s.requireUser(s.testBackupDestination))
+	mux.HandleFunc("POST /api/v1/system-backups", s.requireUser(s.startSystemBackup))
+	mux.HandleFunc("GET /api/v1/backups", s.requireUser(s.listBackups))
+	mux.HandleFunc("GET /api/v1/applications/{id}/backup-settings", s.requireUser(s.getBackupSettings))
+	mux.HandleFunc("PUT /api/v1/applications/{id}/backup-settings", s.requireUser(s.putBackupSettings))
+	mux.HandleFunc("POST /api/v1/applications/{id}/backup-settings", s.requireUser(s.putBackupSettings))
+	mux.HandleFunc("POST /api/v1/applications/{id}/backups", s.requireUser(s.startApplicationBackup))
+	mux.HandleFunc("GET /api/v1/applications/{id}/snapshots", s.requireUser(s.listSnapshots))
+	mux.HandleFunc("POST /api/v1/applications/{id}/restore-preview", s.requireUser(s.previewRestore))
+	mux.HandleFunc("POST /api/v1/applications/{id}/restores", s.requireUser(s.startRestore))
+	mux.HandleFunc("GET /api/v1/protection", s.requireUser(s.getProtection))
 	mux.HandleFunc("POST /api/v1/agent/hello", s.agentHello)
 	mux.HandleFunc("POST /api/v1/agent/heartbeat", s.agentHeartbeat)
 	mux.HandleFunc("GET /api/v1/agent/jobs", s.agentClaim)
 	mux.HandleFunc("GET /api/v1/agent/jobs/{id}/runtime-config", s.agentRuntimeConfig)
+	mux.HandleFunc("GET /api/v1/agent/jobs/{id}/backup-config", s.agentBackupConfig)
 	mux.HandleFunc("POST /api/v1/agent/jobs/{id}/result", s.agentResult)
 	return logRequests(recoverPanics(mux))
 }
@@ -225,6 +270,10 @@ func (s *Server) writeErr(w http.ResponseWriter, r *http.Request, err error, for
 		status = http.StatusConflict
 		code = "not_stopped"
 		msg = "停止してから削除してください"
+	case errors.Is(err, store.ErrBackupNotReady):
+		status = http.StatusConflict
+		code = "backup_not_ready"
+		msg = "バックアップ保存先が確定していません"
 	case errors.Is(err, store.ErrHostnameInUse):
 		status = http.StatusConflict
 		code = "hostname_in_use"

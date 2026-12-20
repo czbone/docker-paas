@@ -1,7 +1,7 @@
 # 設定
 
 - ステータス: 確定
-- 更新日: 2026-12-18
+- 更新日: 2026-12-20
 
 導入時のファイル配置は [導入構成](../02-architecture/deployment-architecture.md) です。
 
@@ -18,6 +18,7 @@
 | `TRAEFIK_DYNAMIC_DIR` | いいえ | 管理画面ホスト名の Traefik ファイルを書くディレクトリ。Compose では `/etc/traefik/dynamic` |
 | `ADMIN_UI_URL` | いいえ | Traefik が管理 UI へ渡す URL。Compose では `http://ui:8000` |
 | `CONFIG_KEY` | Secret を保存するとき | アプリケーションの Secret を暗号化する鍵。空のときは Secret の保存を拒否する |
+| `PROTECTION_STATUS_PATH` | いいえ | CrowdSec の保護状態ファイル。Compose では `/var/lib/docker-paas/protection.json` |
 
 バックアップのS3設定、S3認証情報、Resticリポジトリパスワードは、環境変数ではなく管理画面から暗号化して保存する。画面、APIレスポンス、ログ、監査、Jobのpayloadへ値を出さない。
 
@@ -31,6 +32,9 @@ Compose の PostgreSQL は、ユーザー `dockerpaas`、データベース `doc
 | `AGENT_TOKEN` | その Agent の Bearer token。Compose の Agent は Control Plane と同じ `local` 用トークン。追加 Environment では、登録時に一度だけ表示した値 |
 | `DOCKER_SOCKET` | 未設定時は `/var/run/docker.sock` |
 | `WORK_DIR` | clone の親ディレクトリ。Compose では `/var/lib/docker-paas/builds` |
+| `SYSTEM_DATA_DIR` | システムバックアップが読むインストーラの配置。`local` の Agent では `/var/lib/docker-paas/host-data` |
+| `ACME_DIR` | システムバックアップが読む ACME のディレクトリ。`local` の Agent では `/letsencrypt` |
+| `POSTGRES_CONTAINER` | システムバックアップが論理バックアップを取る PostgreSQL コンテナ名。空のときは Compose のサービス `postgres` から解決する |
 
 ## 管理 UI
 

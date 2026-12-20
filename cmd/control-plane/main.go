@@ -52,7 +52,12 @@ func main() {
 		if err := api.SyncAdminRoutes(ctx); err != nil {
 			log.Fatal(err)
 		}
+		if err := controlplane.WriteCrowdSecMiddleware(cfg.traefikDir, cfg.crowdsecKey); err != nil {
+			log.Printf("crowdsec middleware: %v", err)
+		}
 	}
+	api.SetProtectionPath(cfg.protectionPath)
+	go controlplane.RunBackupScheduler(ctx, st)
 
 	srv := &http.Server{
 		Addr:              cfg.httpAddr,
@@ -83,7 +88,9 @@ type config struct {
 	acmeEmail     string
 	traefikDir    string
 	uiURL         string
-	configKey     string
+	configKey      string
+	protectionPath string
+	crowdsecKey    string
 }
 
 func loadConfig() (config, error) {
@@ -96,7 +103,9 @@ func loadConfig() (config, error) {
 		acmeEmail:     strings.TrimSpace(os.Getenv("ACME_EMAIL")),
 		traefikDir:    strings.TrimSpace(os.Getenv("TRAEFIK_DYNAMIC_DIR")),
 		uiURL:         strings.TrimSpace(os.Getenv("ADMIN_UI_URL")),
-		configKey:     strings.TrimSpace(os.Getenv("CONFIG_KEY")),
+		configKey:      strings.TrimSpace(os.Getenv("CONFIG_KEY")),
+		protectionPath: strings.TrimSpace(os.Getenv("PROTECTION_STATUS_PATH")),
+		crowdsecKey:    strings.TrimSpace(os.Getenv("CROWDSEC_BOUNCER_KEY")),
 	}
 	if cfg.adminEmail == "" {
 		cfg.adminEmail = "admin@localhost"

@@ -1,7 +1,7 @@
 # 要件
 
 - ステータス: 確定
-- 更新日: 2026-12-18
+- 更新日: 2026-12-20
 
 この文書は、現在の確定範囲で満たす要件です。導入手順は [stage-1-install-and-run.md](../stage-1-install-and-run.md)、機能ごとの規則は [03-specifications](../03-specifications)、契約は [04-technical](../04-technical) にあります。
 
@@ -45,7 +45,11 @@
 - 環境変数と Secret を付け、作成後に変えられる。Secret の値は再表示しない。
 - ログインした管理者の変更操作を監査ログに残し、参照できる。
 - 同一アプリケーションに待機中または実行中の処理があるあいだは、次のデプロイ、Rollback、停止を受け付けない。
+- S3 互換の保存先を設定し、接続テストの成功後に確定できる。
+- システムバックアップと Application バックアップを実行し、結果を確認できる。
+- 同一 Environment へ、設定、ディレクトリ、Database を選んで手動 Restore できる。
+- HTTP/HTTPS、SSH、ホストファイアウォールの保護状態を管理画面で確認できる。
 
 ## この範囲に含めないもの
 
-Redis、Container Registry、Build Worker、追加 Environment の Traefik、DNS-01、ワイルドカード証明書、Swarm へのデプロイ、Swarm の Service、Stack、Node、Task の閲覧、1 つのアプリケーションの複数配置、Organization / Project、非公開リポジトリ、Webhook、テンプレート、メトリクス、障害通知、Network と Volume の汎用 CRUD、bind mount、ロール分割、mTLS、Health 異常時の自動 Rollback と外部検査。
+Redis、Container Registry、Build Worker、追加 Environment の Traefik、DNS-01、ワイルドカード証明書、Swarm へのデプロイ、Swarm の Service、Stack、Node、Task の閲覧、1 つのアプリケーションの複数配置、Organization / Project、非公開リポジトリ、Webhook、テンプレート、メトリクス、障害通知、Network と Volume の汎用 CRUD、bind mount、ロール分割、mTLS、Health 異常時の自動 Rollback と外部検査、自動 Restore、別 Environment への Restore。

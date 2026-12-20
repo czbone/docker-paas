@@ -146,7 +146,7 @@ prepare_secrets() {
     admin_created=1
   fi
   local name file
-  for name in postgres_password agent_token admin_password config_key; do
+  for name in postgres_password agent_token admin_password config_key crowdsec_bouncer_key; do
     file="${data_dir}/secrets/${name}"
     if [[ -L "$file" ]]; then
       echo "秘密情報ファイルがシンボリックリンクです: ${file}" >&2
@@ -169,9 +169,75 @@ AGENT_TOKEN=$(tr -d '\n' < "${data_dir}/secrets/agent_token")
 ADMIN_EMAIL=${admin_email}
 ADMIN_INITIAL_PASSWORD=$(tr -d '\n' < "${data_dir}/secrets/admin_password")
 CONFIG_KEY=$(tr -d '\n' < "${data_dir}/secrets/config_key")
+CROWDSEC_BOUNCER_KEY=$(tr -d '\n' < "${data_dir}/secrets/crowdsec_bouncer_key")
+DOCKER_PAAS_HOST_DATA=${data_dir}
 ACME_EMAIL=${acme_email}
 EOF
+  if [[ ! -f "${data_dir}/protection.json" ]]; then
+    cat > "${data_dir}/protection.json" <<'PROTECT'
+{"http_https":"unknown","ssh":"unknown","firewall":"unknown","detail":""}
+PROTECT
+    chmod 600 "${data_dir}/protection.json"
+  fi
   chmod 600 "${data_dir}/.env"
+}
+
+configure_protection() {
+  local data_dir="$1"
+  local src="$2"
+  local http_https="disabled"
+  local ssh="disabled"
+  local firewall="disabled"
+  local detail=""
+  if docker compose --env-file "${data_dir}/.env" -f "${src}/deploy/compose.yaml" ps --status running crowdsec >/dev/null 2>&1; then
+    http_https="enabled"
+    ssh="enabled"
+  else
+    detail="CrowdSec Agent が起動していません。"
+  fi
+  if command -v apt-get >/dev/null 2>&1; then
+    read_os
+    if [[ "${ID:-}" == "ubuntu" || "${ID:-}" == "debian" ]]; then
+      if ! command -v crowdsec-firewall-bouncer >/dev/null 2>&1; then
+        export DEBIAN_FRONTEND=noninteractive
+        apt-get install -y crowdsec-firewall-bouncer-iptables >/dev/null 2>&1 || detail="${detail} ホスト Firewall Bouncer を導入できませんでした。"
+      fi
+      if command -v crowdsec-firewall-bouncer >/dev/null 2>&1; then
+        local bouncer_conf="/etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml"
+        if [[ ! -f "${bouncer_conf}" ]]; then
+          mkdir -p /etc/crowdsec/bouncers
+          local key
+          key=$(tr -d '\n' < "${data_dir}/secrets/crowdsec_bouncer_key")
+          cat > "${bouncer_conf}" <<EOF
+mode: iptables
+pid_dir: /var/run/
+update_frequency: 10s
+daemonize: true
+log_mode: file
+log_dir: /var/log/
+api_url: http://127.0.0.1:8081/
+api_key: ${key}
+disable_ipv6: false
+deny_action: DROP
+EOF
+          chmod 600 "${bouncer_conf}"
+        fi
+        systemctl enable --now crowdsec-firewall-bouncer >/dev/null 2>&1 || detail="${detail} ホスト Firewall Bouncer を起動できませんでした。"
+        if systemctl is-active --quiet crowdsec-firewall-bouncer >/dev/null 2>&1; then
+          firewall="enabled"
+        fi
+      fi
+    else
+      detail="${detail} このディストリビューションではホスト Firewall Bouncer を自動導入しません。"
+    fi
+  fi
+  cat > "${data_dir}/protection.json" <<EOF
+{"http_https":"${http_https}","ssh":"${ssh}","firewall":"${firewall}","detail":"${detail}"}
+EOF
+  chmod 600 "${data_dir}/protection.json"
+  if [[ "${http_https}" != "enabled" || "${ssh}" != "enabled" || "${firewall}" != "enabled" ]]; then
+    echo "警告: HTTP/HTTPS、SSH、またはホストファイアウォールの保護が無効です。" >&2
+  fi
 }
 
 main() {
@@ -203,7 +269,11 @@ main() {
     exit 1
   fi
 
-  docker compose --env-file "${DATA_DIR}/.env" -f "${SRC}/deploy/compose.yaml" up -d --build
+  docker compose --env-file "${DATA_DIR}/.env" -f "${SRC}/deploy/compose.yaml" up -d --build postgres control-plane agent ui traefik
+  if ! docker compose --env-file "${DATA_DIR}/.env" -f "${SRC}/deploy/compose.yaml" up -d crowdsec; then
+    echo "警告: CrowdSec を起動できませんでした。docker-paas の起動は続けます。" >&2
+  fi
+  configure_protection "${DATA_DIR}" "${SRC}"
 
   local ready=0
   if command -v curl >/dev/null 2>&1; then
@@ -237,6 +307,9 @@ main() {
   echo "docker-paas を起動しました。"
   echo "管理画面: http://${ip}:8000"
   echo "管理者メール: ${admin_email}"
+  if [[ -f "${DATA_DIR}/protection.json" ]]; then
+    echo "保護状態: $(tr -d '\n' < "${DATA_DIR}/protection.json")"
+  fi
   if [[ "$created" -eq 1 ]]; then
     echo "初期パスワード: $(tr -d '\n' < "${DATA_DIR}/secrets/admin_password")"
   else

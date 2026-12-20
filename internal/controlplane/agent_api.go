@@ -126,5 +126,25 @@ func (s *Server) agentResult(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, r, err, "/apps")
 		return
 	}
+	if job, jobErr := s.backend.GetJob(r.Context(), r.PathValue("id")); jobErr == nil {
+		outcome := "failed"
+		if job.Status == "succeeded" {
+			outcome = "succeeded"
+		}
+		switch job.Type {
+		case "restore":
+			name := ""
+			if job.ApplicationID != "" {
+				name = s.applicationAuditName(r, job.ApplicationID)
+			}
+			s.audit(r, "restore.finish", "application", job.ApplicationID, name, outcome)
+		case "backup":
+			if job.ApplicationID == "" {
+				s.audit(r, "backup.finish", "system", "system", "system", outcome)
+			} else {
+				s.audit(r, "backup.finish", "application", job.ApplicationID, s.applicationAuditName(r, job.ApplicationID), outcome)
+			}
+		}
+	}
 	w.WriteHeader(http.StatusNoContent)
 }

@@ -33,6 +33,7 @@ const { title, email = null, refresh = false } = Astro.props;
           <a href="/volumes">Volume</a>
           <a href="/audit">監査</a>
           <a href="/settings">設定</a>
+          <a href="/backups">バックアップ</a>
         </nav>
         {email && (
           <form method="post" action="/api/v1/logout">

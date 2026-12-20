@@ -38,10 +38,13 @@ services:
       TRAEFIK_DYNAMIC_DIR: /etc/traefik/dynamic
       ADMIN_UI_URL: http://ui:8000
       CONFIG_KEY: ${CONFIG_KEY}
+      PROTECTION_STATUS_PATH: /var/lib/docker-paas/protection.json
+      CROWDSEC_BOUNCER_KEY: ${CROWDSEC_BOUNCER_KEY:-}
       TZ: UTC
     user: "0:0"
     volumes:
       - traefik-dynamic:/etc/traefik/dynamic
+      - ${DOCKER_PAAS_HOST_DATA:-/data/docker-paas}/protection.json:/var/lib/docker-paas/protection.json
     depends_on:
       postgres:
         condition: service_healthy
@@ -63,10 +66,15 @@ services:
       AGENT_TOKEN: ${AGENT_TOKEN}
       DOCKER_SOCKET: /var/run/docker.sock
       WORK_DIR: /var/lib/docker-paas/builds
+      SYSTEM_DATA_DIR: /var/lib/docker-paas/host-data
+      ACME_DIR: /letsencrypt
+      POSTGRES_CONTAINER: docker-paas-postgres-1
       TZ: UTC
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - agent-work:/var/lib/docker-paas/builds
+      - ${DOCKER_PAAS_HOST_DATA:-/data/docker-paas}:/var/lib/docker-paas/host-data:ro
+      - acme-data:/letsencrypt:ro
     depends_on:
       - control-plane
     restart: unless-stopped
@@ -106,6 +114,7 @@ services:
       dockerfile: deploy/traefik.Dockerfile
     environment:
       ACME_EMAIL: ${ACME_EMAIL:-}
+      CROWDSEC_BOUNCER_KEY: ${CROWDSEC_BOUNCER_KEY:-}
       TZ: UTC
     ports:
       - "80:80"
@@ -114,9 +123,34 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - acme-data:/letsencrypt
       - traefik-dynamic:/etc/traefik/dynamic
+      - traefik-logs:/var/log/traefik
     depends_on:
       - ui
       - control-plane
+    restart: unless-stopped
+    networks:
+      - docker-paas
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  crowdsec:
+    image: crowdsecurity/crowdsec:v1.6.4
+    environment:
+      TZ: UTC
+      COLLECTIONS: crowdsecurity/traefik crowdsecurity/sshd
+      BOUNCER_KEY_traefik: ${CROWDSEC_BOUNCER_KEY:-}
+      BOUNCER_KEY_firewall: ${CROWDSEC_BOUNCER_KEY:-}
+    ports:
+      - "127.0.0.1:8081:8080"
+    volumes:
+      - crowdsec-data:/etc/crowdsec
+      - crowdsec-db:/var/lib/crowdsec/data
+      - /var/log:/var/log:ro
+      - traefik-logs:/var/log/traefik:ro
+      - ./crowdsec/acquis.yaml:/etc/crowdsec/acquis.yaml:ro
     restart: unless-stopped
     networks:
       - docker-paas
@@ -135,3 +169,6 @@ volumes:
   agent-work:
   acme-data:
   traefik-dynamic:
+  traefik-logs:
+  crowdsec-data:
+  crowdsec-db:

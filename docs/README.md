@@ -36,6 +36,7 @@
 | [03-specifications/config-and-secrets.md](03-specifications/config-and-secrets.md) | 環境変数と Secret |
 | [03-specifications/phase-5-operational-security.md](03-specifications/phase-5-operational-security.md) | Phase 5のセキュリティ、バックアップ、Restore確定範囲 |
 | [03-specifications/backup-and-restore.md](03-specifications/backup-and-restore.md) | Restic、S3、システム／アプリのバックアップ、個別 Restore |
+| [03-specifications/server-protection.md](03-specifications/server-protection.md) | CrowdSec、保護状態、ホワイトリスト、隔離解除 |
 | [03-specifications/audit-log.md](03-specifications/audit-log.md) | 管理者の変更操作の記録 |
 | [03-specifications/user-and-permissions.md](03-specifications/user-and-permissions.md) | 初期管理者とセッション |
 
@@ -66,6 +67,7 @@
 |---|---|
 | [reviews/2026-12-16-phase-4.md](reviews/2026-12-16-phase-4.md) | Phase 4 の配置先、Rollback、Health 観測。管理画面、追加 Environment のコンテナ起動、削除を確認済み |
 | [reviews/2026-12-16-phase-3.md](reviews/2026-12-16-phase-3.md) | Phase 3 の複数 Environment と、この環境で未確認の範囲 |
+| [reviews/2026-12-20-phase-5.md](reviews/2026-12-20-phase-5.md) | Phase 5 の Backup、Restore、CrowdSec。同一 Environment の Restore と、この環境で未確認の範囲 |
 | [reviews/2026-12-19-phase-5.md](reviews/2026-12-19-phase-5.md) | Phase 5 の静的レビュー。リソース制限、Volume、ドメイン、Secret、監査ログの確認と残課題 |
 | [reviews/2026-12-14-phase-1.md](reviews/2026-12-14-phase-1.md) | Phase 1 の契約確認と、WSL での Store テスト |
 | [reviews/2026-12-14-phase-0.md](reviews/2026-12-14-phase-0.md) | Phase 0 のテスト追加と、この環境で未確認の範囲 |

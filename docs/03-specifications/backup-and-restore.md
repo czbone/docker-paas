@@ -1,7 +1,7 @@
 # Backup と Restore
 
 - ステータス: 確定
-- 更新日: 2026-12-19
+- 更新日: 2026-12-20
 
 バックアップはシステム全体の復旧用と、Application ごとの保存用に分ける。バックアップ方式は Restic を使用し、保存先は S3互換ストレージを標準とする。
 
@@ -21,7 +21,9 @@
 - Secret Key
 - Restic リポジトリパスワード
 
-リージョン、省略時の既定値、S3互換ストレージ固有のパス形式は実装時に検証する。接続情報とリポジトリパスワードは画面、ログ、監査、Job の payload、Job の結果へ値を出さない。
+リージョンを省略したときの既定は `us-east-1` である。エンドポイントは `https://` または `http://` で始まるホストとし、パス、クエリ、認証情報は受け付けない。Restic のリポジトリ URL は `s3:<endpoint>/<bucket>` とし、プレフィックスがあるときはその後ろへ `/<prefix>` を付ける。カスタムエンドポイントでは path-style を使う。
+
+設定の確定前に接続テストを実行する。接続テストは、対象バケットへ試験オブジェクトを書き、読み、消せることを確認する。読み書きが確認できないときは設定を確定しない。接続情報とリポジトリパスワードは画面、ログ、監査、Job の payload、Job の結果へ値を出さない。
 
 S3以外の保存先、複数保存先、サーバー内ローカル保存先を初期リリースの標準には含めない。
 
@@ -86,7 +88,15 @@ Application ごとに Database のバックアップ方式を設定できる。
 
 カスタムコマンドには、実行ファイル、引数、出力先、タイムアウトを指定する。シェルのリダイレクト、コマンド連結、ホストパス、Docker Socket は指定できない。
 
-例として、PostgreSQL、MySQL、MariaDB等の標準コマンドを個別に定義する。具体的なコマンドは実装時に確定仕様へ追加し、対象コンテナにコマンドが存在しない場合はJobを失敗にする。
+標準コマンドは次である。対象コンテナにコマンドが存在しない場合は Job を失敗にする。
+
+| 種別 | バックアップ | 復元 |
+|---|---|---|
+| PostgreSQL | `pg_dump -Fc -f <出力先>` | `pg_restore --clean --if-exists -d <DB名> <入力>` |
+| MySQL | `mysqldump --single-transaction --result-file=<出力先> --all-databases` | コンテナ内の `mysql` へ、取得した論理バックアップを標準入力として渡す |
+| MariaDB | `mariadb-dump --single-transaction --result-file=<出力先> --all-databases`。無いときは `mysqldump` | コンテナ内の `mariadb` へ渡す。無いときは `mysql` |
+
+認証情報はコンテナ内の既存環境変数を使う。PostgreSQL は `PGUSER`、`PGPASSWORD`、`PGDATABASE`、MySQL と MariaDB は `MYSQL_USER` または `MARIADB_USER`、`MYSQL_PWD` または `MYSQL_PASSWORD` または `MARIADB_PASSWORD` を参照する。値が無いときは、そのコンテナの既定ユーザーで実行する。
 
 認証情報は、既存の環境変数またはSecretを参照できる。コマンド引数、環境変数、ログ、監査、Job の payload へSecretの値を出さない。
 
@@ -161,7 +171,7 @@ Restore中は対象Applicationのデプロイ、Rollback、停止、設定変更
 
 ## Restore方式
 
-設定の復元では、保存済みのApplication定義、Environment Variables、Secretの情報を復元する。Secret暗号化鍵が異なる場合は、Secretの復元を失敗させる。Secretは再登録方式を選択できるかは、実装時に確定する。
+設定の復元では、保存済みのApplication定義、Environment Variables、Secretの情報を復元する。Secret暗号化鍵が異なる場合は、Secretの復元を失敗させる。Secret の再登録方式は置かない。
 
 ディレクトリの復元では、選択したnamed Volumeへ保存データを復元する。既存ファイルは上書き対象として確認し、必要なVolumeを作成または再配置する。
 
@@ -177,11 +187,9 @@ Restore後の再起動方針は、復元項目ごとに確認する。
 
 ## 復元先
 
-Restoreは同一Platform Environmentを基本とする。
+Restoreは同一Platform Environmentだけを受け付ける。別Environmentまたは別ホストへのRestoreは、この確定範囲では選択できない。
 
-別Environmentまたは別ホストへのRestoreを選択できる場合、そのEnvironmentに同名のApplication、named Volume、DB構成、ポート、ホスト名が競合しないことを確認する。競合する場合は設定差分を表示し、明示確認を要求する。
-
-StandaloneのローカルVolumeはホスト障害時に別ホストへ復元する手順を用意する。SwarmのローカルVolumeはNodeへの依存を明示し、別Nodeへ再配置する手順を用意する。
+StandaloneのローカルVolumeはホスト障害時に別ホストへ復元する手順を用意する。この確定範囲の管理画面操作には含めない。
 
 ## 失敗と監査
 
@@ -207,3 +215,5 @@ Restoreジョブは次の状態を記録する。
 - コンテナイメージからの完全なホスト復旧
 - 暗黙的な既存データの上書き
 - Restoreテストの自動スケジュール
+- 別 Environment または別ホストへの Restore
+- Secret の再登録による復元

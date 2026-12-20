@@ -1,0 +1,12 @@
+source: file
+filenames:
+  - /var/log/auth.log
+  - /var/log/secure
+  - /var/log/traefik/access.log
+labels:
+  type: syslog
+---
+source: file
+filename: /var/log/traefik/access.log
+labels:
+  type: traefik

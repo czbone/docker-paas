@@ -1,7 +1,7 @@
 # エラー処理
 
 - ステータス: 確定
-- 更新日: 2026-12-18
+- 更新日: 2026-12-20
 
 利用者へ返す HTTP と `code` は [HTTP API](api-specification.md) です。ここでは、失敗したあとに何が残るかを定めます。
 
@@ -48,6 +48,16 @@ Rollback で対象イメージが無いとき、および削除に失敗した�
 未知の Docker 状態は `exited` にせず `unknown` です。対応表は [Standalone ランタイム](../03-specifications/standalone-runtime.md) です。実行中の Job があるアプリケーションは、Heartbeat の「一覧に無い」では `missing` にしません。Heartbeat が更新するのは、その Agent の Environment に紐づくアプリケーションの Observed State と `health_status` だけです。他の Environment の Observed State と `health_status` は変えません。方式が `compose` のときは、公開するサービスのコンテナを使います。
 
 Environment の登録に失敗したときは、Environment と Agent の行を残しません。削除を拒否したときは、行も Docker 上のリソースも消しません。削除に成功したときは、このシステムの行だけを消します。
+
+## バックアップと Restore
+
+接続テストに失敗した保存先は確定しません。バックアップ Job が失敗したときは、成功したスナップショットとして扱いません。取得できないファイルはスキップし、警告を残します。コールドバックアップの再起動に失敗したときは Job を失敗にし、Observed State を確認できる状態にします。
+
+Restore は、復元前バックアップに失敗したときは開始しません。途中で失敗したときは、完了した項目だけを成功扱いにしません。Secret 暗号化鍵が違うときは Secret の復元を失敗させます。再起動に失敗したときは Job を失敗にし、Observed State を確認できる状態にします。
+
+## サーバー保護
+
+CrowdSec またはホストファイアウォール連携に失敗しても、docker-paas の起動は続けます。HTTP/HTTPS または SSH の保護が無効なときは、管理画面とインストーラー出力で確認できるようにします。
 
 ## 内部エラー
 

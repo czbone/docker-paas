@@ -239,3 +239,55 @@ func TestAuditLogsRecordTargetIdentity(t *testing.T) {
 	}
 	assertAudit(t, "volume.delete", "vol-1", "data", "failed")
 }
+
+type finishAuditBackend struct {
+	auditBackend
+	job store.Job
+}
+
+func (b *finishAuditBackend) FinishJob(_ context.Context, _, _ string, res store.JobResult) error {
+	b.job.Status = res.Status
+	return nil
+}
+
+func (b *finishAuditBackend) GetJob(context.Context, string) (store.Job, error) {
+	return b.job, nil
+}
+
+func TestBackupAndRestoreFinishAreAudited(t *testing.T) {
+	backend := &finishAuditBackend{
+		auditBackend: auditBackend{app: store.Application{ID: "app-1", Name: "hello-app"}},
+		job:          store.Job{ID: "job-1", ApplicationID: "app-1", Type: "backup"},
+	}
+	srv := New(backend, "agent-secret").Routes()
+	post := func(status string) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/agent/jobs/job-1/result", strings.NewReader(`{"status":"`+status+`"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer agent-secret")
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNoContent {
+			t.Fatalf("result %d %s", rec.Code, rec.Body.String())
+		}
+	}
+
+	post("succeeded")
+	if len(backend.records) != 1 || backend.records[0].action != "backup.finish" || backend.records[0].targetName != "hello-app" || backend.records[0].result != "succeeded" {
+		t.Fatalf("%+v", backend.records)
+	}
+
+	backend.job = store.Job{ID: "job-1", Type: "backup"}
+	post("failed")
+	got := backend.records[len(backend.records)-1]
+	if got.action != "backup.finish" || got.targetID != "system" || got.targetName != "system" || got.result != "failed" {
+		t.Fatalf("%+v", got)
+	}
+
+	backend.job = store.Job{ID: "job-1", ApplicationID: "app-1", Type: "restore"}
+	post("failed")
+	got = backend.records[len(backend.records)-1]
+	if got.action != "restore.finish" || got.targetName != "hello-app" || got.result != "failed" {
+		t.Fatalf("%+v", got)
+	}
+}

@@ -1,7 +1,7 @@
 # HTTP API
 
 - ステータス: 確定
-- 更新日: 2026-12-18
+- 更新日: 2026-12-20
 
 ブラウザは管理 UI の `/api/v1` を呼びます。管理 UI が Control Plane へ中継します。リクエストと応答のスキーマは [openapi.yaml](../openapi.yaml) です。
 
@@ -44,6 +44,18 @@ JSON の本文は 1 MiB までです。未知のフィールドは拒否し、40
 | 管理画面の SSL ホスト名の削除 | `DELETE /api/v1/admin-hostnames/{hostname}` | JSON は 204 |
 | 同じ削除のフォーム | `POST /api/v1/admin-hostnames/{hostname}/delete` | 303 で設定 |
 | Deployment | `GET /api/v1/deployments/{id}` | 200 |
+| バックアップ保存先 | `GET /api/v1/backup-destination` | 200。認証情報と Restic パスワードは含めない |
+| バックアップ保存先の下書き | `PUT /api/v1/backup-destination` | JSON は 200。接続テスト前の下書き。フォームは設定へ 303 |
+| バックアップ保存先の接続テスト | `POST /api/v1/backup-destination/test` | 成功は 200 と確定した保存先。失敗は設定を確定しない |
+| システムバックアップの開始 | `POST /api/v1/system-backups` | JSON は 202 と Job |
+| バックアップ結果一覧 | `GET /api/v1/backups` | 200 と新しい順の配列 |
+| Application のバックアップ設定 | `GET /api/v1/applications/{id}/backup-settings` | 200 |
+| Application のバックアップ設定の保存 | `PUT /api/v1/applications/{id}/backup-settings` | JSON は 200。フォームは詳細へ 303 |
+| Application バックアップの開始 | `POST /api/v1/applications/{id}/backups` | JSON は 202 と Job |
+| Application のスナップショット | `GET /api/v1/applications/{id}/snapshots` | 200 と配列 |
+| Restore の確認内容 | `POST /api/v1/applications/{id}/restore-preview` | 200 と対象、上書き範囲、再起動方針 |
+| Restore の開始 | `POST /api/v1/applications/{id}/restores` | JSON は 202 と Job。`confirm` が真のときだけ受け付ける |
+| 保護状態 | `GET /api/v1/protection` | 200 と HTTP/HTTPS、SSH、ホストファイアウォールの状態 |
 
 `GET /api/v1/docker-environments` は、`GET /api/v1/platform-environments` と同じ一覧です。このパスは維持し、削除予定にはしません。各要素は `capabilities.deploy` と `capabilities.stop` を含みます。どちらも真なのは、`fresh` であり、`status` が `connected` であり、登録した実行方式と検出結果がどちらも `standalone` のときだけです。判定は [Runtime Adapter](../03-specifications/runtime-adapter.md) です。
 
@@ -61,9 +73,10 @@ JSON の本文は 1 MiB までです。未知のフィールドは拒否し、40
 | Heartbeat | `POST /api/v1/agent/heartbeat` | 204 |
 | Job 取得 | `GET /api/v1/agent/jobs` | 200 と Job。無ければ 204 |
 | 実行用の設定 | `GET /api/v1/agent/jobs/{id}/runtime-config` | 200 と環境変数、Secret、上限、Volume。その Job の Environment の Agent だけ |
+| バックアップ実行用の設定 | `GET /api/v1/agent/jobs/{id}/backup-config` | 200 と保存先の認証情報、対象、方式。`backup` と `restore` の実行中だけ |
 | 結果 | `POST /api/v1/agent/jobs/{id}/result` | 204。完了済みの再報告も 204 |
 
-結果の `status` は `succeeded` または `failed` です。`observed_status` は、`deploy`、`rollback`、`publish`、`configure` が削除済みで未起動の失敗のとき `missing` です。省略または空のときは、アプリケーションの Observed State を変えません。`publish` の成功のときだけ、ホスト名のリストを payload の内容で確定します。`configure` の成功のときだけ、設定を payload の内容で確定します。`volume_delete` の成功のときだけ、Volume の行を消します。
+結果の `status` は `succeeded` または `failed` です。`observed_status` は、`deploy`、`rollback`、`publish`、`configure` が削除済みで未起動の失敗のとき `missing` です。省略または空のときは、アプリケーションの Observed State を変えません。`publish` の成功のときだけ、ホスト名のリストを payload の内容で確定します。`configure` の成功のときだけ、設定を payload の内容で確定します。`volume_delete` の成功のときだけ、Volume の行を消します。`backup` と `restore` の結果には、Restic スナップショット識別子、警告、Restore の段階を含められます。Secret の値、S3 認証情報、Restic パスワードは含めません。
 
 ## 共通の拒否
 

@@ -541,6 +541,134 @@ paths:
           description: ログインが必要
         "404":
           description: 見つからない
+  /api/v1/backup-destination:
+    get:
+      summary: 確定したバックアップ保存先
+      responses:
+        "200":
+          description: 保存先。認証情報と Restic パスワードは含めない
+        "401":
+          description: ログインが必要
+    put:
+      summary: バックアップ保存先の下書き
+      responses:
+        "200":
+          description: 下書きを保存した
+        "303":
+          description: フォームのとき設定へ移動する
+        "400":
+          description: 形式が不正
+        "401":
+          description: ログインが必要
+  /api/v1/backup-destination/test:
+    post:
+      summary: 保存先の接続テストと確定
+      responses:
+        "200":
+          description: 読み書きを確認し、保存先を確定した
+        "400":
+          description: 接続テストに失敗した
+        "401":
+          description: ログインが必要
+  /api/v1/system-backups:
+    post:
+      summary: システムバックアップを開始する
+      responses:
+        "202":
+          description: Job を作った
+        "401":
+          description: ログインが必要
+        "409":
+          description: 実行中の処理がある、または保存先が未確定
+  /api/v1/backups:
+    get:
+      summary: バックアップ結果の一覧
+      responses:
+        "200":
+          description: 新しい順の結果
+        "401":
+          description: ログインが必要
+  /api/v1/applications/{id}/backup-settings:
+    get:
+      summary: Application のバックアップ設定
+      parameters:
+        - $ref: "#/components/parameters/ApplicationId"
+      responses:
+        "200":
+          description: バックアップ設定
+        "401":
+          description: ログインが必要
+        "404":
+          description: 見つからない
+    put:
+      summary: Application のバックアップ設定を保存する
+      parameters:
+        - $ref: "#/components/parameters/ApplicationId"
+      responses:
+        "200":
+          description: 保存した設定
+        "303":
+          description: フォームのとき詳細へ移動する
+        "400":
+          description: 形式が不正
+        "401":
+          description: ログインが必要
+  /api/v1/applications/{id}/backups:
+    post:
+      summary: Application バックアップを開始する
+      parameters:
+        - $ref: "#/components/parameters/ApplicationId"
+      responses:
+        "202":
+          description: Job を作った
+        "401":
+          description: ログインが必要
+        "409":
+          description: 実行中の処理がある
+  /api/v1/applications/{id}/snapshots:
+    get:
+      summary: Application のスナップショット一覧
+      parameters:
+        - $ref: "#/components/parameters/ApplicationId"
+      responses:
+        "200":
+          description: スナップショット
+        "401":
+          description: ログインが必要
+  /api/v1/applications/{id}/restore-preview:
+    post:
+      summary: Restore の確認内容
+      parameters:
+        - $ref: "#/components/parameters/ApplicationId"
+      responses:
+        "200":
+          description: 対象、上書き範囲、再起動方針
+        "400":
+          description: 選択できない項目
+        "401":
+          description: ログインが必要
+  /api/v1/applications/{id}/restores:
+    post:
+      summary: Restore を開始する
+      parameters:
+        - $ref: "#/components/parameters/ApplicationId"
+      responses:
+        "202":
+          description: restore Job を作った
+        "400":
+          description: 確認が無い、または選択が不正
+        "401":
+          description: ログインが必要
+        "409":
+          description: 実行中の処理がある
+  /api/v1/protection:
+    get:
+      summary: HTTP/HTTPS、SSH、ホストファイアウォールの保護状態
+      responses:
+        "200":
+          description: 保護状態
+        "401":
+          description: ログインが必要
   /api/v1/agent/hello:
     post:
       summary: Agent の初回接続
@@ -589,6 +717,20 @@ paths:
           description: 待機中の Job が無い
         "401":
           description: Agent トークンが不正
+  /api/v1/agent/jobs/{id}/backup-config:
+    get:
+      summary: 実行中の backup または restore Job が使う保存先と対象
+      security:
+        - agentToken: []
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "200":
+          description: 保存先の認証情報、対象、方式。この応答以外に出さない
+        "401":
+          description: Agent の認証に失敗した
+        "404":
+          description: Job が無い
   /api/v1/agent/jobs/{id}/runtime-config:
     get:
       summary: 実行中 Job の環境変数、Secret、上限、Volume
@@ -1189,4 +1331,123 @@ components:
         target_name:
           type: string
         result:
+          type: string
+    BackupDestination:
+      type: object
+      properties:
+        endpoint:
+          type: string
+        bucket:
+          type: string
+        prefix:
+          type: string
+        region:
+          type: string
+        configured:
+          type: boolean
+        verified_at:
+          type: string
+          format: date-time
+          nullable: true
+    BackupSettings:
+      type: object
+      properties:
+        directories:
+          type: array
+          items:
+            type: string
+        directory_mode:
+          type: string
+          enum: [hot, cold]
+        database_enabled:
+          type: boolean
+        database_service:
+          type: string
+        database_kind:
+          type: string
+        database_mode:
+          type: string
+          enum: [hot, cold]
+        database_data_path:
+          type: string
+        custom_executable:
+          type: string
+        custom_args:
+          type: array
+          items:
+            type: string
+        custom_output:
+          type: string
+        custom_timeout_sec:
+          type: integer
+          nullable: true
+        stop_scope:
+          type: string
+    BackupSnapshot:
+      type: object
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+        application_id:
+          type: string
+        application_name:
+          type: string
+        mode:
+          type: string
+        destination:
+          type: string
+        restic_snapshot_id:
+          type: string
+        status:
+          type: string
+        warnings:
+          type: array
+          items:
+            type: string
+        units:
+          type: array
+          items:
+            type: string
+        started_at:
+          type: string
+          format: date-time
+        finished_at:
+          type: string
+          format: date-time
+          nullable: true
+        error:
+          type: string
+    ProtectionStatus:
+      type: object
+      properties:
+        http_https:
+          type: string
+        ssh:
+          type: string
+        firewall:
+          type: string
+        detail:
+          type: string
+    BackupConfig:
+      type: object
+      properties:
+        endpoint:
+          type: string
+        bucket:
+          type: string
+        prefix:
+          type: string
+        region:
+          type: string
+        access_key:
+          type: string
+        secret_key:
+          type: string
+        restic_password:
+          type: string
+        kind:
+          type: string
+        mode:
           type: string

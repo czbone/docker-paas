@@ -1,7 +1,7 @@
 # 導入構成
 
 - ステータス: 確定
-- 更新日: 2026-12-19
+- 更新日: 2026-12-20
 
 サーバーへの導入と手元での起動手順は [stage-1-install-and-run.md](../stage-1-install-and-run.md) です。
 
@@ -19,7 +19,7 @@
 
 空でない秘密情報ファイルがあるときは再利用します。シンボリックリンクの秘密情報は拒否します。
 
-その後、`docker compose up -d --build` で PostgreSQL、Control Plane、Agent、管理 UI、Traefik を起動します。PostgreSQL のデータは named volume `postgres-data` です。ACME の状態は named volume の `acme.json` で、再実行でも上書きしません。管理 UI は `8000:8000`、Traefik は `80` と `443` で待ちます。これらは同じ Docker ネットワーク `docker-paas` に接続します。管理画面のホスト名用の Traefik ファイルは、Control Plane と Traefik が共有するディレクトリに置きます。
+その後、`docker compose up -d --build` で PostgreSQL、Control Plane、Agent、管理 UI、Traefik、CrowdSec Agent、Traefik bouncer を起動します。PostgreSQL のデータは named volume `postgres-data` です。ACME の状態は named volume の `acme.json` で、再実行でも上書きしません。CrowdSec の設定も named volume に置き、再実行でも上書きしません。管理 UI は `8000:8000`、Traefik は `80` と `443` で待ちます。これらは同じ Docker ネットワーク `docker-paas` に接続します。管理画面のホスト名用の Traefik ファイルは、Control Plane と Traefik が共有するディレクトリに置きます。SSH 認証ログは読み取り専用で CrowdSec へ渡します。
 
 `curl` 経由のインストーラは `https://github.com/czbone/docker-paas.git` の `main` を取得してビルドします。`DOCKER_PAAS_REPO` と `DOCKER_PAAS_REF` で取得先を変更できます。手元の `deploy/install.sh` から実行したときは、そのディレクトリのソースをビルドし、リモートは取得しません。
 

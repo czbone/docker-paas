@@ -9,6 +9,34 @@ import (
 
 const adminRouteFile = "admin.yaml"
 
+// WriteCrowdSecMiddleware writes the Traefik CrowdSec plugin configuration.
+func WriteCrowdSecMiddleware(dir, apiKey string) error {
+	return writeCrowdSecMiddleware(dir, apiKey)
+}
+
+func writeCrowdSecMiddleware(dir, apiKey string) error {
+	if dir == "" {
+		return nil
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	enabled := "false"
+	if apiKey != "" {
+		enabled = "true"
+	}
+	body := fmt.Sprintf(`http:
+  middlewares:
+    crowdsec:
+      plugin:
+        crowdsec:
+          enabled: %s
+          crowdsecLapiHost: crowdsec:8080
+          crowdsecLapiKey: %q
+`, enabled, apiKey)
+	return os.WriteFile(filepath.Join(dir, "crowdsec.yaml"), []byte(body), 0o644)
+}
+
 func writeAdminRoutes(dir, uiURL, certResolver string, hostnames []string) error {
 	if dir == "" {
 		return nil

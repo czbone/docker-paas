@@ -13,6 +13,6 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /out/control-plane /usr/local/bin/control-plane
 RUN mkdir -p /etc/traefik/dynamic && chown nobody:nogroup /etc/traefik/dynamic
-USER nobody
+USER root
 EXPOSE 8080
 ENTRYPOINT ["control-plane"]

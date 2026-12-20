@@ -1,7 +1,7 @@
 # Stage 1: 単一サーバーへの導入
 
 - ステータス: 確定
-- 更新日: 2026-12-18
+- 更新日: 2026-12-20
 
 この文書は、最初に動かす範囲の導入手順です。目的、構成、アプリケーションの規則、API は [確定資料の索引](README.md) にあります。Docker Standalone と Swarm を同じ基盤で扱う全体像は設計案のままで、[planning/docker-standalone-swarm-platform-spec.md](../planning/docker-standalone-swarm-platform-spec.md) にあります。
 
@@ -9,7 +9,7 @@
 
 Linux サーバーへこのシステムを入れ、管理画面から公開 GitHub リポジトリを指定してコンテナを起動します。方式は Dockerfile の単一コンテナ、または Compose です。管理画面はホストの `8000` 番で待ちます。Traefik は `80` と `443` で待ちます。SSL ホスト名の規則は [ドメインとプロキシ](03-specifications/domain-and-proxy.md) です。上限、Volume、環境変数と Secret の規則は、それぞれの詳細仕様です。
 
-Redis、別の Container Registry、Swarm へのデプロイ、Organization / Project、非公開リポジトリ、Webhook、テンプレートはこの段階に含めません。バックアップの確定仕様は [バックアップと Restore](03-specifications/backup-and-restore.md) にありますが、実装はPhase 5で行います。
+Redis、別の Container Registry、Swarm へのデプロイ、Organization / Project、非公開リポジトリ、Webhook、テンプレートはこの段階に含めません。バックアップと Restore は [バックアップと Restore](03-specifications/backup-and-restore.md)、サーバー保護は [サーバー保護](03-specifications/server-protection.md) です。
 
 ## サーバーへの導入
 
@@ -33,8 +33,9 @@ sudo bash deploy/install.sh
 2. `docker info` と `docker compose version` が成功すれば、その Docker を使う。
 3. Docker が無い、または Compose プラグインが無い場合は、Debian または Ubuntu に Docker Engine と Compose プラグインを公式の apt リポジトリから入れる。それ以外のディストリビューションでは停止し、導入手順を表示する。デーモンが止まっているだけのときは起動を試みる。
 4. `/data/docker-paas` に秘密情報と `.env` を作る。秘密情報は `0600`、ディレクトリは `0700` です。再実行しても既存の秘密情報は上書きしません。
-5. `docker compose up -d --build` で PostgreSQL、Control Plane、Agent、管理 UI、Traefik を起動する。
-6. 管理画面の URL を表示する。初期パスワードは、その実行で新しく作ったときだけ表示する。
+5. `docker compose up -d --build` で PostgreSQL、Control Plane、Agent、管理 UI、Traefik、CrowdSec Agent、Traefik bouncer を起動する。
+6. ホスト Firewall Bouncer の導入を試みる。失敗しても起動は続ける。
+7. 管理画面の URL と、HTTP/HTTPS、SSH、ホストファイアウォールの保護状態を表示する。初期パスワードは、その実行で新しく作ったときだけ表示する。
 
 ファイルの配置と環境変数は [導入構成](02-architecture/deployment-architecture.md) と [設定](04-technical/configuration.md) です。
 

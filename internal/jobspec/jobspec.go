@@ -98,3 +98,21 @@ type VolumeDelete struct {
 	ApplicationID string `json:"application_id"`
 	EnvironmentID string `json:"environment_id"`
 }
+
+// Backup is the payload of a system or application backup. Secrets are not included.
+type Backup struct {
+	Kind          string `json:"kind"`
+	ApplicationID string `json:"application_id,omitempty"`
+	SnapshotID    string `json:"snapshot_id"`
+	Mode          string `json:"mode"`
+	PreRestore    bool   `json:"pre_restore,omitempty"`
+	RestoreJobID  string `json:"restore_job_id,omitempty"`
+}
+
+// Restore is the payload of a manual restore. Secrets are not included.
+type Restore struct {
+	ApplicationID string   `json:"application_id"`
+	SnapshotID    string   `json:"snapshot_id"`
+	RestoreID     string   `json:"restore_id"`
+	Units         []string `json:"units"`
+}

@@ -26,6 +26,7 @@ var (
 	ErrNothingToRollback    = errors.New("nothing to rollback")
 	ErrNotStopped           = errors.New("not stopped")
 	ErrHostnameInUse        = errors.New("hostname in use")
+	ErrBackupNotReady       = errors.New("backup not ready")
 )
 
 // User is an administrator.
@@ -220,14 +221,120 @@ type EngineReport struct {
 
 // JobResult is the agent's report for one job.
 type JobResult struct {
-	Status         string                            `json:"status"`
-	Error          string                            `json:"error"`
-	ContainerID    string                            `json:"container_id"`
-	ImageRef       string                            `json:"image_ref"`
-	Logs           string                            `json:"logs"`
-	ObservedStatus string                            `json:"observed_status"`
-	ImageRefs      map[string]string                 `json:"image_refs,omitempty"`
-	ComposeRuntime map[string]jobspec.ComposeService `json:"compose_runtime,omitempty"`
+	Status           string                            `json:"status"`
+	Error            string                            `json:"error"`
+	ContainerID      string                            `json:"container_id"`
+	ImageRef         string                            `json:"image_ref"`
+	Logs             string                            `json:"logs"`
+	ObservedStatus   string                            `json:"observed_status"`
+	ImageRefs        map[string]string                 `json:"image_refs,omitempty"`
+	ComposeRuntime   map[string]jobspec.ComposeService `json:"compose_runtime,omitempty"`
+	ResticSnapshotID string                            `json:"restic_snapshot_id,omitempty"`
+	Warnings         []string                          `json:"warnings,omitempty"`
+	RestorePhase     string                            `json:"restore_phase,omitempty"`
+	Units            []string                          `json:"units,omitempty"`
+	SnapshotPayload  json.RawMessage                   `json:"snapshot_payload,omitempty"`
+}
+
+// BackupDestination is the confirmed S3 destination without secrets.
+type BackupDestination struct {
+	Endpoint   string     `json:"endpoint"`
+	Bucket     string     `json:"bucket"`
+	Prefix     string     `json:"prefix"`
+	Region     string     `json:"region"`
+	Configured bool       `json:"configured"`
+	VerifiedAt *time.Time `json:"verified_at"`
+}
+
+// BackupSettings is one application's backup settings.
+type BackupSettings struct {
+	Directories      []string `json:"directories"`
+	DirectoryMode    string   `json:"directory_mode"`
+	DatabaseEnabled  bool     `json:"database_enabled"`
+	DatabaseService  string   `json:"database_service"`
+	DatabaseKind     string   `json:"database_kind"`
+	DatabaseMode     string   `json:"database_mode"`
+	DatabaseDataPath string   `json:"database_data_path"`
+	CustomExecutable string   `json:"custom_executable"`
+	CustomArgs       []string `json:"custom_args"`
+	CustomOutput     string   `json:"custom_output"`
+	CustomTimeoutSec *int     `json:"custom_timeout_sec"`
+	StopScope        string   `json:"stop_scope"`
+}
+
+// BackupSnapshot is one recorded backup result.
+type BackupSnapshot struct {
+	ID               string          `json:"id"`
+	JobID            string          `json:"job_id,omitempty"`
+	Kind             string          `json:"kind"`
+	ApplicationID    string          `json:"application_id,omitempty"`
+	ApplicationName  string          `json:"application_name"`
+	EnvironmentID    string          `json:"environment_id,omitempty"`
+	Mode             string          `json:"mode"`
+	Destination      string          `json:"destination"`
+	ResticSnapshotID string          `json:"restic_snapshot_id"`
+	Status           string          `json:"status"`
+	Warnings         []string        `json:"warnings"`
+	Units            []string        `json:"units"`
+	Payload          json.RawMessage `json:"payload,omitempty"`
+	Error            string          `json:"error,omitempty"`
+	StartedAt        time.Time       `json:"started_at"`
+	FinishedAt       *time.Time      `json:"finished_at"`
+}
+
+// RestorePreview is the confirmation view before restore.
+type RestorePreview struct {
+	EnvironmentID   string   `json:"environment_id"`
+	EnvironmentName string   `json:"environment_name"`
+	ApplicationID   string   `json:"application_id"`
+	ApplicationName string   `json:"application_name"`
+	SnapshotID      string   `json:"snapshot_id"`
+	Units           []string `json:"units"`
+	Overwrite       []string `json:"overwrite"`
+	Volumes         []string `json:"volumes"`
+	Database        string   `json:"database"`
+	RestartPolicy   string   `json:"restart_policy"`
+}
+
+// BackupConfig is the secret material a running backup or restore job may use.
+type BackupConfig struct {
+	Endpoint         string            `json:"endpoint"`
+	Bucket           string            `json:"bucket"`
+	Prefix           string            `json:"prefix"`
+	Region           string            `json:"region"`
+	AccessKey        string            `json:"access_key"`
+	SecretKey        string            `json:"secret_key"`
+	ResticPassword   string            `json:"restic_password"`
+	Kind             string            `json:"kind"`
+	Mode             string            `json:"mode"`
+	ApplicationID    string            `json:"application_id,omitempty"`
+	Runtime          string            `json:"runtime,omitempty"`
+	PublishedService string            `json:"published_service,omitempty"`
+	ContainerName    string            `json:"container_name,omitempty"`
+	Settings         BackupSettings    `json:"settings"`
+	Volumes          []Volume          `json:"volumes"`
+	Snapshot         *BackupSnapshot   `json:"snapshot,omitempty"`
+	Units            []string          `json:"units,omitempty"`
+	ObservedStatus   string            `json:"observed_status,omitempty"`
+	DesiredState     string            `json:"desired_state,omitempty"`
+	CPULimit         string            `json:"cpu_limit,omitempty"`
+	MemoryLimitMiB   *int              `json:"memory_limit_mib,omitempty"`
+	Env              []validate.EnvVar `json:"env,omitempty"`
+	SecretCipher     []SecretCipher    `json:"secret_cipher,omitempty"`
+}
+
+// SecretCipher is a stored secret ciphertext for backup. The value is not plaintext.
+type SecretCipher struct {
+	Name       string `json:"name"`
+	Ciphertext string `json:"ciphertext"`
+}
+
+// ProtectionStatus is CrowdSec and host firewall visibility.
+type ProtectionStatus struct {
+	HTTPHTTPS string `json:"http_https"`
+	SSH       string `json:"ssh"`
+	Firewall  string `json:"firewall"`
+	Detail    string `json:"detail"`
 }
 
 // AppInput is the validated application definition stored by this package.

@@ -35,7 +35,12 @@ type Result struct {
 	Logs           string
 	ObservedStatus string
 	ImageRefs      map[string]string
-	ComposeRuntime map[string]jobspec.ComposeService
+	ComposeRuntime   map[string]jobspec.ComposeService
+	ResticSnapshotID string
+	Warnings         []string
+	RestorePhase     string
+	Units            []string
+	SnapshotPayload  []byte
 }
 
 type builder interface {
