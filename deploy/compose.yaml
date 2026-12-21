@@ -148,7 +148,7 @@ services:
     volumes:
       - crowdsec-data:/etc/crowdsec
       - crowdsec-db:/var/lib/crowdsec/data
-      - /var/log:/var/log:ro
+      - /var/log:/host/var/log:ro
       - traefik-logs:/var/log/traefik:ro
       - ./crowdsec/acquis.yaml:/etc/crowdsec/acquis.yaml:ro
     restart: unless-stopped

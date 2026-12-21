@@ -67,6 +67,7 @@
 |---|---|
 | [reviews/2026-12-16-phase-4.md](reviews/2026-12-16-phase-4.md) | Phase 4 の配置先、Rollback、Health 観測。管理画面、追加 Environment のコンテナ起動、削除を確認済み |
 | [reviews/2026-12-16-phase-3.md](reviews/2026-12-16-phase-3.md) | Phase 3 の複数 Environment と、この環境で未確認の範囲 |
+| [reviews/2026-12-21-phase-5.md](reviews/2026-12-21-phase-5.md) | Phase 5 の WSL 確認。S3、バックアップ、Restore、CrowdSec と、残っている未確認範囲 |
 | [reviews/2026-12-20-phase-5.md](reviews/2026-12-20-phase-5.md) | Phase 5 の Backup、Restore、CrowdSec。同一 Environment の Restore と、この環境で未確認の範囲 |
 | [reviews/2026-12-19-phase-5.md](reviews/2026-12-19-phase-5.md) | Phase 5 の静的レビュー。リソース制限、Volume、ドメイン、Secret、監査ログの確認と残課題 |
 | [reviews/2026-12-14-phase-1.md](reviews/2026-12-14-phase-1.md) | Phase 1 の契約確認と、WSL での Store テスト |
