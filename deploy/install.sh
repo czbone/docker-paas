@@ -157,6 +157,36 @@ EOF
   chmod 600 "${bouncer_conf}"
 }
 
+wait_for_crowdsec_lapi() {
+  local i=0
+  if ! command -v curl >/dev/null 2>&1; then
+    return 1
+  fi
+  while [[ "$i" -lt 60 ]]; do
+    i=$((i + 1))
+    # 起動直後は接続が切れる。再試行中の curl の表示は出さない。
+    if curl -fs -o /dev/null "http://127.0.0.1:8081/health" 2>/dev/null; then
+      return 0
+    fi
+    sleep 2
+  done
+  return 1
+}
+
+start_firewall_bouncer() {
+  local i=0
+  systemctl enable crowdsec-firewall-bouncer >/dev/null 2>&1 || true
+  while [[ "$i" -lt 15 ]]; do
+    i=$((i + 1))
+    if systemctl is-active --quiet crowdsec-firewall-bouncer >/dev/null 2>&1; then
+      return 0
+    fi
+    systemctl start crowdsec-firewall-bouncer >/dev/null 2>&1 || true
+    sleep 2
+  done
+  systemctl is-active --quiet crowdsec-firewall-bouncer >/dev/null 2>&1
+}
+
 configure_protection() {
   local data_dir="$1"
   local src="$2"
@@ -172,7 +202,12 @@ configure_protection() {
   fi
   if command -v crowdsec-firewall-bouncer >/dev/null 2>&1; then
     write_bouncer_conf "${data_dir}"
-    systemctl enable --now crowdsec-firewall-bouncer >/dev/null 2>&1 || detail="${detail} ホスト Firewall Bouncer を起動できませんでした。"
+    if [[ "${http_https}" == "enabled" ]] && ! wait_for_crowdsec_lapi; then
+      detail="${detail} CrowdSec の Local API が応答しませんでした。"
+    fi
+    if ! start_firewall_bouncer; then
+      detail="${detail} ホスト Firewall Bouncer を起動できませんでした。"
+    fi
     if systemctl is-active --quiet crowdsec-firewall-bouncer >/dev/null 2>&1; then
       firewall="enabled"
     fi

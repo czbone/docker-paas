@@ -180,6 +180,41 @@ fi
 printf 'api_url: http://127.0.0.1:8081/\n' > "${tmp}/bouncer.yaml"
 bouncer_conf_is_docker_paas "${tmp}/bouncer.yaml" || fail "docker-paas bouncer conf not detected"
 
+sleep() { :; }
+curl_status=1
+curl_calls=0
+curl() {
+  curl_calls=$((curl_calls + 1))
+  if [[ "$curl_calls" -ge 3 ]]; then
+    return 0
+  fi
+  return "$curl_status"
+}
+wait_for_crowdsec_lapi || fail "lapi wait should succeed after retries"
+[[ "$curl_calls" -ge 3 ]] || fail "lapi wait retries ${curl_calls}"
+
+curl_calls=0
+curl() { return 1; }
+if wait_for_crowdsec_lapi; then
+  fail "lapi wait succeeded without health"
+fi
+
+bouncer_active=1
+systemctl() {
+  case "${1:-}" in
+    is-active)
+      [[ "$bouncer_active" -eq 0 ]]
+      ;;
+    enable|start)
+      bouncer_active=0
+      return 0
+      ;;
+    *) return 1 ;;
+  esac
+}
+start_firewall_bouncer || fail "bouncer start"
+[[ "$bouncer_active" -eq 0 ]] || fail "bouncer not started"
+
 # root で Linux の標準入力実行は導入が始まる。それ以外では、未設定の BASH_SOURCE で止まらないことを確認する。
 if [[ "$(id -u)" -ne 0 || "$(uname -s)" != "Linux" ]]; then
   set +e

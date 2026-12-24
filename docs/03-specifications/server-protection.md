@@ -16,7 +16,7 @@ Docker Compose には次を含める。
 
 HTTP/HTTPS の入口は Traefik であり、bouncer がその手前で遮断判定を行う。CrowdSec 専用の Docker Socket は追加しない。ホストの iptables と nftables は、Compose コンテナから直接変更しない。
 
-ホスト Firewall Bouncer のパッケージは、プレインストーラーが Debian または Ubuntu で導入を試みる。CrowdSec の apt リポジトリもプレインストーラーが追加する。ホストへ CrowdSec エンジンは入れない。設定と起動は、bouncer キーと Local API が揃ったあとインストーラーが行う。導入できないとき、および利用者が自分で連携するときは、検知と Traefik bouncer による HTTP/HTTPS 保護だけを有効にする。連携の失敗は docker-paas の起動を失敗させない。
+ホスト Firewall Bouncer のパッケージは、プレインストーラーが Debian または Ubuntu で導入を試みる。CrowdSec の apt リポジトリもプレインストーラーが追加する。ホストへ CrowdSec エンジンは入れない。設定と起動は、bouncer キーと Local API が揃ったあとインストーラーが行う。インストーラーは Local API の応答を待ってからホスト Firewall Bouncer を起動する。導入できないとき、および利用者が自分で連携するときは、検知と Traefik bouncer による HTTP/HTTPS 保護だけを有効にする。連携の失敗は docker-paas の起動を失敗させない。
 
 ## 保護状態
 

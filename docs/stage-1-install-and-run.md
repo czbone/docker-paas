@@ -48,7 +48,7 @@ sudo bash deploy/install.sh
 3. Docker Engine と Compose プラグインが使えることを確認する。不足していれば停止し、プレインストーラーの実行を案内する。Docker の導入は行わない。
 4. `/data/docker-paas` に秘密情報と `.env` を作る。秘密情報は `0600`、ディレクトリは `0700` です。再実行しても既存の秘密情報は上書きしません。
 5. `docker compose up -d --build` で PostgreSQL、Control Plane、Agent、管理 UI、Traefik、CrowdSec Agent、Traefik bouncer を起動する。
-6. ホスト Firewall Bouncer の設定と起動を試みる。パッケージが無い、または起動できないときは警告とし、起動は続ける。
+6. CrowdSec の Local API `127.0.0.1:8081` が応答するまで待ってから、ホスト Firewall Bouncer の設定と起動を試みる。パッケージが無い、Local API が応答しない、または起動できないときは警告とし、起動は続ける。
 7. 管理画面の URL と、HTTP/HTTPS、SSH、ホストファイアウォールの保護状態を表示する。初期パスワードは、その実行で新しく作ったときだけ表示する。
 
 ファイルの配置と環境変数は [導入構成](02-architecture/deployment-architecture.md) と [設定](04-technical/configuration.md) です。
