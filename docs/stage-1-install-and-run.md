@@ -1,7 +1,7 @@
 # Stage 1: 単一サーバーへの導入
 
 - ステータス: 確定
-- 更新日: 2026-12-20
+- 更新日: 2026-12-24
 
 この文書は、最初に動かす範囲の導入手順です。目的、構成、アプリケーションの規則、API は [確定資料の索引](README.md) にあります。Docker Standalone と Swarm を同じ基盤で扱う全体像は設計案のままで、[planning/docker-standalone-swarm-platform-spec.md](../planning/docker-standalone-swarm-platform-spec.md) にあります。
 
@@ -13,28 +13,42 @@ Redis、別の Container Registry、Swarm へのデプロイ、Organization / Pr
 
 ## サーバーへの導入
 
+導入は、プレインストーラーのあとにインストーラーを実行します。プレインストーラーは必須です。
+
 リポジトリを公開したあとの導入コマンドは次です。
 
 ```bash
+curl -fsSL https://raw.githubusercontent.com/czbone/docker-paas/main/deploy/preinstall.sh | sudo bash
 curl -fsSL https://raw.githubusercontent.com/czbone/docker-paas/main/deploy/install.sh | sudo bash
 ```
 
 公開前、または手元のツリーを使うときは、そのツリーで次を実行します。
 
 ```bash
+sudo bash deploy/preinstall.sh
 sudo bash deploy/install.sh
 ```
 
-`curl` 経由の実行は `https://github.com/czbone/docker-paas.git` の `main` を取得してビルドします。`DOCKER_PAAS_REPO` と `DOCKER_PAAS_REF` で取得先を変更できます。手元の `deploy/install.sh` から実行したときは、そのディレクトリのソースをビルドし、リモートは取得しません。
+`curl` 経由のインストーラーは `https://github.com/czbone/docker-paas.git` の `main` を取得してビルドします。`DOCKER_PAAS_REPO` と `DOCKER_PAAS_REF` で取得先を変更できます。手元の `deploy/install.sh` から実行したときは、そのディレクトリのソースをビルドし、リモートは取得しません。
 
-インストーラは次を行います。
+プレインストーラーは次を行います。
 
-1. root と Linux を確認する。
-2. `docker info` と `docker compose version` が成功すれば、その Docker を使う。
-3. Docker が無い、または Compose プラグインが無い場合は、Debian または Ubuntu に Docker Engine と Compose プラグインを公式の apt リポジトリから入れる。それ以外のディストリビューションでは停止し、導入手順を表示する。デーモンが止まっているだけのときは起動を試みる。
+1. root、Linux、Debian または Ubuntu を確認する。
+2. `curl`、`git`、`openssl`、ポート確認用の `ss` などの基本ツールを入れる。
+3. ホストの `80`、`443`、`8000`、`127.0.0.1:8081` が空いているか確認する。他のプロセスが使っているときは停止する。既に docker-paas 自身が使っているときは再実行として続ける。使用中のプロセスは止めない。
+4. `docker info` と `docker compose version` が成功すれば、その Docker を使う。
+5. Docker が無い、または Compose プラグインが無い場合は、公式の apt リポジトリから Docker Engine と Compose プラグインを入れる。デーモンが止まっているだけのときは起動を試みる。
+6. CrowdSec の apt リポジトリを追加し、ホストの Firewall Bouncer パッケージを入れる。ホストへ CrowdSec エンジンは入れない。パッケージ導入に失敗しても警告として残す。
+7. パケットフィルターの許可ポートは開閉しない。SSH のパスワード認証を無効化するかどうかは、確認事項として表示する。
+
+インストーラーは次を行います。
+
+1. root、Linux、Debian または Ubuntu を確認する。
+2. プレインストーラーと同じポート確認を再実行する。競合があれば停止する。
+3. Docker Engine と Compose プラグインが使えることを確認する。不足していれば停止し、プレインストーラーの実行を案内する。Docker の導入は行わない。
 4. `/data/docker-paas` に秘密情報と `.env` を作る。秘密情報は `0600`、ディレクトリは `0700` です。再実行しても既存の秘密情報は上書きしません。
 5. `docker compose up -d --build` で PostgreSQL、Control Plane、Agent、管理 UI、Traefik、CrowdSec Agent、Traefik bouncer を起動する。
-6. ホスト Firewall Bouncer の導入を試みる。失敗しても起動は続ける。
+6. ホスト Firewall Bouncer の設定と起動を試みる。パッケージが無い、または起動できないときは警告とし、起動は続ける。
 7. 管理画面の URL と、HTTP/HTTPS、SSH、ホストファイアウォールの保護状態を表示する。初期パスワードは、その実行で新しく作ったときだけ表示する。
 
 ファイルの配置と環境変数は [導入構成](02-architecture/deployment-architecture.md) と [設定](04-technical/configuration.md) です。

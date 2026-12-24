@@ -1,11 +1,38 @@
 #!/usr/bin/env bash
 # docker-paas を単一の Linux サーバーへ導入する。
-# 既存の Docker が使えればそれを使い、無ければ Debian/Ubuntu に Docker Engine を導入する。
+# ホストの確認と準備は preinstall.sh が行い、このスクリプトは同じ確認を再実行する。
 set -euo pipefail
 
 DEFAULT_REPO="https://github.com/czbone/docker-paas.git"
 DEFAULT_REF="main"
 DATA_DIR="/data/docker-paas"
+
+load_host_setup() {
+  local self="${BASH_SOURCE[0]:-}"
+  local dir=""
+  local ref="${DOCKER_PAAS_REF:-$DEFAULT_REF}"
+  local url tmp
+  if [[ -n "$self" && -f "$self" ]]; then
+    dir=$(cd "$(dirname "$self")" && pwd)
+    if [[ -f "$dir/host-setup.sh" ]]; then
+      # shellcheck disable=SC1091
+      . "$dir/host-setup.sh"
+      return
+    fi
+  fi
+  if ! command -v curl >/dev/null 2>&1; then
+    echo "host-setup.sh の取得には curl が必要です。先に sudo bash deploy/preinstall.sh を実行してください。" >&2
+    return 1
+  fi
+  url="${DOCKER_PAAS_RAW_BASE:-https://raw.githubusercontent.com/czbone/docker-paas/${ref}}/deploy/host-setup.sh"
+  tmp=$(mktemp)
+  curl -fsSL "$url" -o "$tmp"
+  # shellcheck disable=SC1090
+  . "$tmp"
+  rm -f "$tmp"
+}
+
+load_host_setup
 
 random_hex() {
   if command -v openssl >/dev/null 2>&1; then
@@ -13,55 +40,6 @@ random_hex() {
   else
     od -An -N16 -tx1 /dev/urandom | tr -d ' \n'
     printf '\n'
-  fi
-}
-
-docker_ready() {
-  command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1 && docker compose version >/dev/null 2>&1
-}
-
-read_os() {
-  # テストは DOCKER_PAAS_OS_RELEASE で /etc/os-release の代わりを渡す。
-  local release="${DOCKER_PAAS_OS_RELEASE:-/etc/os-release}"
-  if [[ -f "$release" ]]; then
-    # shellcheck disable=SC1090
-    . "$release"
-  fi
-}
-
-install_docker() {
-  read_os
-  if [[ "${ID:-}" != "ubuntu" && "${ID:-}" != "debian" ]]; then
-    echo "Docker が見つかりません。Debian または Ubuntu 以外では自動導入しません。" >&2
-    echo "Docker Engine と Docker Compose プラグインを導入してから、再度実行してください。" >&2
-    return 1
-  fi
-  export DEBIAN_FRONTEND=noninteractive
-  apt-get update
-  apt-get install -y ca-certificates curl
-  install -m 0755 -d /etc/apt/keyrings
-  curl -fsSL "https://download.docker.com/linux/${ID}/gpg" -o /etc/apt/keyrings/docker.asc
-  chmod a+r /etc/apt/keyrings/docker.asc
-  echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/${ID} ${VERSION_CODENAME} stable" \
-    > /etc/apt/sources.list.d/docker.list
-  apt-get update
-  apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-  systemctl enable --now docker
-}
-
-ensure_tools() {
-  read_os
-  if [[ "${ID:-}" != "ubuntu" && "${ID:-}" != "debian" ]]; then
-    return
-  fi
-  export DEBIAN_FRONTEND=noninteractive
-  local missing=()
-  command -v curl >/dev/null 2>&1 || missing+=(curl)
-  command -v git >/dev/null 2>&1 || missing+=(git)
-  command -v openssl >/dev/null 2>&1 || missing+=(openssl)
-  if [[ ${#missing[@]} -gt 0 ]]; then
-    apt-get update
-    apt-get install -y ca-certificates "${missing[@]}"
   fi
 }
 
@@ -84,7 +62,7 @@ resolve_source() {
     fi
   fi
   if ! command -v git >/dev/null 2>&1; then
-    echo "リポジトリの取得には git が必要です。" >&2
+    echo "リポジトリの取得には git が必要です。先に sudo bash deploy/preinstall.sh を実行してください。" >&2
     return 1
   fi
   local repo="${DOCKER_PAAS_REPO:-$DEFAULT_REPO}"
@@ -97,38 +75,6 @@ resolve_source() {
   else
     rm -rf "${SRC}"
     git clone --depth 1 --branch "${ref}" "${repo}" "${SRC}"
-  fi
-}
-
-ensure_docker() {
-  if command -v docker >/dev/null 2>&1; then
-    if ! docker info >/dev/null 2>&1; then
-      systemctl enable --now docker >/dev/null 2>&1 || service docker start >/dev/null 2>&1 || true
-    fi
-    if ! docker info >/dev/null 2>&1; then
-      echo "Docker は見つかりましたが、デーモンが応答しません。起動してから再度実行してください。" >&2
-      return 1
-    fi
-    if ! docker compose version >/dev/null 2>&1; then
-      read_os
-      if [[ "${ID:-}" == "ubuntu" || "${ID:-}" == "debian" ]]; then
-        export DEBIAN_FRONTEND=noninteractive
-        apt-get update
-        apt-get install -y docker-compose-plugin
-      else
-        echo "Docker Compose プラグインがありません。導入してから再度実行してください。" >&2
-        return 1
-      fi
-    fi
-    echo "既存の Docker を使用します。"
-  else
-    echo "Docker を導入します。"
-    install_docker
-  fi
-
-  if ! docker_ready; then
-    echo "Docker を利用できません。" >&2
-    return 1
   fi
 }
 
@@ -182,6 +128,35 @@ PROTECT
   chmod 600 "${data_dir}/.env"
 }
 
+write_bouncer_conf() {
+  local data_dir="$1"
+  local bouncer_conf
+  bouncer_conf=$(bouncer_conf_path)
+  if bouncer_conf_is_docker_paas "${bouncer_conf}"; then
+    return 0
+  fi
+  mkdir -p "$(dirname "${bouncer_conf}")"
+  local key
+  key=$(tr -d '\n' < "${data_dir}/secrets/crowdsec_bouncer_key")
+  local mode="iptables"
+  if [[ "$(firewall_bouncer_package)" == "crowdsec-firewall-bouncer-nftables" ]]; then
+    mode="nftables"
+  fi
+  cat > "${bouncer_conf}" <<EOF
+mode: ${mode}
+pid_dir: /var/run/
+update_frequency: 10s
+daemonize: true
+log_mode: file
+log_dir: /var/log/
+api_url: http://127.0.0.1:8081/
+api_key: ${key}
+disable_ipv6: false
+deny_action: DROP
+EOF
+  chmod 600 "${bouncer_conf}"
+}
+
 configure_protection() {
   local data_dir="$1"
   local src="$2"
@@ -195,41 +170,14 @@ configure_protection() {
   else
     detail="CrowdSec Agent が起動していません。"
   fi
-  if command -v apt-get >/dev/null 2>&1; then
-    read_os
-    if [[ "${ID:-}" == "ubuntu" || "${ID:-}" == "debian" ]]; then
-      if ! command -v crowdsec-firewall-bouncer >/dev/null 2>&1; then
-        export DEBIAN_FRONTEND=noninteractive
-        apt-get install -y crowdsec-firewall-bouncer-iptables >/dev/null 2>&1 || detail="${detail} ホスト Firewall Bouncer を導入できませんでした。"
-      fi
-      if command -v crowdsec-firewall-bouncer >/dev/null 2>&1; then
-        local bouncer_conf="/etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml"
-        if [[ ! -f "${bouncer_conf}" ]]; then
-          mkdir -p /etc/crowdsec/bouncers
-          local key
-          key=$(tr -d '\n' < "${data_dir}/secrets/crowdsec_bouncer_key")
-          cat > "${bouncer_conf}" <<EOF
-mode: iptables
-pid_dir: /var/run/
-update_frequency: 10s
-daemonize: true
-log_mode: file
-log_dir: /var/log/
-api_url: http://127.0.0.1:8081/
-api_key: ${key}
-disable_ipv6: false
-deny_action: DROP
-EOF
-          chmod 600 "${bouncer_conf}"
-        fi
-        systemctl enable --now crowdsec-firewall-bouncer >/dev/null 2>&1 || detail="${detail} ホスト Firewall Bouncer を起動できませんでした。"
-        if systemctl is-active --quiet crowdsec-firewall-bouncer >/dev/null 2>&1; then
-          firewall="enabled"
-        fi
-      fi
-    else
-      detail="${detail} このディストリビューションではホスト Firewall Bouncer を自動導入しません。"
+  if command -v crowdsec-firewall-bouncer >/dev/null 2>&1; then
+    write_bouncer_conf "${data_dir}"
+    systemctl enable --now crowdsec-firewall-bouncer >/dev/null 2>&1 || detail="${detail} ホスト Firewall Bouncer を起動できませんでした。"
+    if systemctl is-active --quiet crowdsec-firewall-bouncer >/dev/null 2>&1; then
+      firewall="enabled"
     fi
+  else
+    detail="${detail} ホスト Firewall Bouncer がありません。先に sudo bash deploy/preinstall.sh を実行してください。"
   fi
   cat > "${data_dir}/protection.json" <<EOF
 {"http_https":"${http_https}","ssh":"${ssh}","firewall":"${firewall}","detail":"${detail}"}
@@ -241,19 +189,9 @@ EOF
 }
 
 main() {
-  if [[ "$(uname -s)" != "Linux" ]]; then
-    echo "docker-paas のインストーラは Linux サーバーで実行してください。" >&2
-    exit 1
-  fi
-  if [[ "$(id -u)" -ne 0 ]]; then
-    echo "root で実行してください。例: sudo bash deploy/install.sh" >&2
-    exit 1
-  fi
+  check_host "deploy/install.sh"
 
   umask 077
-  ensure_tools
-  ensure_docker
-
   prepare_secrets "${DATA_DIR}"
   local created="${admin_created}"
   local admin_email="${ADMIN_EMAIL:-admin@localhost}"

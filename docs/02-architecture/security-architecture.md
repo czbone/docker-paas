@@ -1,7 +1,7 @@
 # セキュリティ
 
 - ステータス: 確定
-- 更新日: 2026-12-19
+- 更新日: 2026-12-24
 
 管理画面の既定の入口は HTTP の 8000 番です。セッション Cookie `docker_paas_session` は HttpOnly かつ SameSite=Lax で、有効期限は 7 日です。Secure 属性は、管理 UI が HTTPS として受け取ったログインだけに付けます。`:8000` のログインには付けません。`:8000` で受け取った `X-Forwarded-Proto` は、HTTPS の判定に使いません。データベースにはトークンの SHA-256 だけを保存します。パスワードは bcrypt で保存します。
 
@@ -47,7 +47,7 @@ CrowdSecは侵入検知と遮断を補助する基盤であり、Docker、Agent�
 
 インストーラーまたはDocker Composeには、CrowdSec AgentとTraefik bouncerを含める。
 
-インストーラーはホストの認証ログを読み取り専用でマウントし、ホストFirewall Bouncerまたは利用者が用意するホスト連携を設定できる。
+プレインストーラーはホストの Firewall Bouncer パッケージを入れる。インストーラーはホストの認証ログを読み取り専用でマウントし、ホストFirewall Bouncerまたは利用者が用意するホスト連携を設定できる。
 
 ホストファイアウォール連携に失敗しても、docker-paasの起動自体を失敗させない。管理画面とインストーラー出力でHTTP/HTTPSまたはSSHの保護状態を確認できるようにする。
 

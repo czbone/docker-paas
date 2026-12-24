@@ -1,13 +1,13 @@
 # 導入構成
 
 - ステータス: 確定
-- 更新日: 2026-12-20
+- 更新日: 2026-12-24
 
 サーバーへの導入と手元での起動手順は [stage-1-install-and-run.md](../stage-1-install-and-run.md) です。
 
 ## サーバー
 
-インストーラは root と Linux を確認し、Docker と Compose を確認または導入したあと、`/data/docker-paas` に次を置きます。
+導入はプレインストーラーのあとにインストーラーを実行します。プレインストーラーは root、Linux、Debian または Ubuntu、待受ポート、Docker と Compose を確認し、足りない Docker とホストの Firewall Bouncer パッケージを入れます。対象ポートは `80`、`443`、`8000`、`127.0.0.1:8081` です。インストーラーは同じ確認を再実行し、Docker と Compose を使える状態にしたあと、`/data/docker-paas` に次を置きます。
 
 | パス | 内容 |
 |---|---|
@@ -23,7 +23,7 @@
 
 `curl` 経由のインストーラは `https://github.com/czbone/docker-paas.git` の `main` を取得してビルドします。`DOCKER_PAAS_REPO` と `DOCKER_PAAS_REF` で取得先を変更できます。手元の `deploy/install.sh` から実行したときは、そのディレクトリのソースをビルドし、リモートは取得しません。
 
-Phase 5では、Docker ComposeにCrowdSec AgentとTraefik bouncerを追加できる構成を含める。インストーラーはホストのSSH認証ログを読み取り専用で接続し、ホストFirewall Bouncerまたは利用者が用意するFirewall連携を設定できる。
+Phase 5では、Docker ComposeにCrowdSec AgentとTraefik bouncerを追加できる構成を含める。プレインストーラーはホストの Firewall Bouncer パッケージを入れる。インストーラーはホストのSSH認証ログを読み取り専用で接続し、ホストFirewall Bouncerまたは利用者が用意するFirewall連携を設定できる。
 
 Resticのバックアップコンテナまたはバックアップジョブは、ComposeまたはAgentの実行方式で配置する。バックアップ設定のS3認証情報とResticリポジトリパスワードは秘密情報として保存する。
 

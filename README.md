@@ -11,10 +11,11 @@
 ## サーバーへの導入
 
 ```bash
+curl -fsSL https://raw.githubusercontent.com/czbone/docker-paas/main/deploy/preinstall.sh | sudo bash
 curl -fsSL https://raw.githubusercontent.com/czbone/docker-paas/main/deploy/install.sh | sudo bash
 ```
 
-手元のツリーから入れるときは、そのディレクトリで `sudo bash deploy/install.sh` を実行します。既存の Docker が使えればそれを使い、無ければ Debian または Ubuntu に Docker Engine を導入します。
+手元のツリーから入れるときは、そのディレクトリで `sudo bash deploy/preinstall.sh` のあと `sudo bash deploy/install.sh` を実行します。プレインストーラーは待受ポートと Docker を確認し、足りない Docker Engine とホストの Firewall Bouncer パッケージを入れます。既存の Docker が使えればそれを使います。
 
 ## 手元での起動
 

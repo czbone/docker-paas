@@ -126,6 +126,7 @@ docker() {
   case "${1:-}" in
     info) return "$docker_info_status" ;;
     compose) return "$docker_compose_status" ;;
+    ps) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -135,43 +136,49 @@ apt-get() {
   echo "apt-get $*" >> "${tmp}/apt.log"
   return 0
 }
+ss() {
+  return 0
+}
 
 os_release=${tmp}/os-release
 export DOCKER_PAAS_OS_RELEASE="$os_release"
-printf 'ID=alpine\n' > "$os_release"
+printf 'ID=debian\n' > "$os_release"
 
-output=$(ensure_docker)
-[[ "$output" == "既存の Docker を使用します。" ]] || fail "existing docker: ${output}"
+output=$(check_docker)
+[[ "$output" == "Docker を確認しました。" ]] || fail "existing docker: ${output}"
 [[ ! -f "${tmp}/apt.log" ]] || fail "apt ran for existing docker"
 
 docker_info_status=1
-assert_fail "デーモンが応答しません" ensure_docker
+assert_fail "Docker Engine と Compose プラグインが使えません" check_docker
+[[ ! -f "${tmp}/apt.log" ]] || fail "apt ran when docker daemon was down"
 
 docker_info_status=0
 docker_compose_status=1
-assert_fail "Docker Compose プラグインがありません" ensure_docker
+assert_fail "preinstall.sh" check_docker
+[[ ! -f "${tmp}/apt.log" ]] || fail "apt ran for missing compose plugin"
 
 unset -f docker
 saved_path=$PATH
 export PATH="${tmp}"
-assert_fail "Debian または Ubuntu 以外では自動導入しません" ensure_docker
-[[ ! -f "${tmp}/apt.log" ]] || fail "apt ran without debian"
+assert_fail "preinstall.sh" check_docker
+[[ ! -f "${tmp}/apt.log" ]] || fail "apt ran without docker"
 export PATH="$saved_path"
 docker() {
   case "${1:-}" in
     info) return "$docker_info_status" ;;
     compose) return "$docker_compose_status" ;;
+    ps) return 0 ;;
     *) return 1 ;;
   esac
 }
 
-printf 'ID=debian\n' > "$os_release"
-rm -f "${tmp}/apt.log"
-docker_info_status=0
-docker_compose_status=1
-assert_fail "Docker を利用できません" ensure_docker
-[[ -f "${tmp}/apt.log" ]] || fail "compose plugin was not requested"
-grep -q "docker-compose-plugin" "${tmp}/apt.log" || fail "apt log $(cat "${tmp}/apt.log")"
+printf 'api_url: http://127.0.0.1:8080/\n' > "${tmp}/bouncer.yaml"
+export DOCKER_PAAS_BOUNCER_CONF="${tmp}/bouncer.yaml"
+if bouncer_conf_is_docker_paas "${tmp}/bouncer.yaml"; then
+  fail "default bouncer conf treated as docker-paas"
+fi
+printf 'api_url: http://127.0.0.1:8081/\n' > "${tmp}/bouncer.yaml"
+bouncer_conf_is_docker_paas "${tmp}/bouncer.yaml" || fail "docker-paas bouncer conf not detected"
 
 # root で Linux の標準入力実行は導入が始まる。それ以外では、未設定の BASH_SOURCE で止まらないことを確認する。
 if [[ "$(id -u)" -ne 0 || "$(uname -s)" != "Linux" ]]; then
